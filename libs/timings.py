@@ -29,6 +29,10 @@ DEFAULTS = {
     # to stop a tap on the card from starting a session. Long enough for two
     # scans and a phone joining a network; every touch gives the delay back.
     'qr_popup': 45,
+    # The service screen restarts and switches off the booth: left open by an
+    # operator called away, it must not be what the next guest finds. Every
+    # touch gives the delay back.
+    'service_home': 120,
     # A floor under the printing screen, because a printer that answers at once
     # would otherwise leave nothing on screen long enough to read. A touch skips it.
     'print_min': 6,

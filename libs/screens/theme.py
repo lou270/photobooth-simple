@@ -81,6 +81,12 @@ BADGE_COLOR = hex_to_rgba('#8b4846')
 SHARE_COLOR = hex_to_rgba('#667eea')
 STEPPER_COLOR = hex_to_rgba('#4a5c6a')
 REMOTE_COLOR = hex_to_rgba('#4a7c8c')
+# How a row of the service screen is doing. Lighter than the button colours
+# above: these are drawn as thin icons and small text on the background colour,
+# where the buttons' own green and red are too dark to read.
+STATUS_OK_COLOR = hex_to_rgba('#86d9a4')
+STATUS_WARN_COLOR = hex_to_rgba('#f3c969')
+STATUS_FAIL_COLOR = hex_to_rgba('#ff9d94')
 
 # Icons
 ICON_TTF = './assets/fonts/hugeicons.ttf' # https://hugeicons.com/free-icon-font and https://hugeicons.com/icons?style=Stroke&type=Rounded
@@ -103,3 +109,10 @@ ICON_SHARE = '\u46d4'
 ICON_MINUS = '\u43b0'
 ICON_PLUS = '\u3aa9'
 ICON_DELETE = '\u3efa'
+ICON_STATUS_OK = '\u3da7'
+ICON_STATUS_WARN = '\u3b02'
+ICON_STATUS_FAIL = '\u3d45'
+ICON_STATUS_OFF = '\u43ae'
+ICON_ERASE = '\u3b6a'
+ICON_QR_SQUARE = '\u45b6'
+ICON_RESTART = '\u4632'

@@ -37,6 +37,15 @@ SHARE = False
 # access stays disabled and a message is written to the log.
 ADMIN_PASSWORD = None
 
+# Code asked on the booth's own screen before its service screen opens: 4 to 8
+# digits, typed on a keypad. The service screen is reached by holding a finger
+# for three seconds on the top right corner of the welcome screen. It shows the
+# state of the camera, the printer, the network and the rest, sets the clock,
+# and restarts or switches off the booth. None asks for no code, which suits a
+# workshop but not an evening with guests. Anything else than 4 to 8 digits
+# keeps the service screen closed.
+SERVICE_PIN = None
+
 [Lights]
 # The LED ring around the lens and the LED chevrons either side of it
 
@@ -150,6 +159,9 @@ ERROR_IDLE_SECONDS = 90
 
 # The QR codes close on their own after this long
 QR_CODES_IDLE_SECONDS = 45
+
+# ...from the service screen, left open by an operator called away
+SERVICE_IDLE_SECONDS = 120
 
 # Shortest time the printing screen stays, so the guest reads where to collect
 # the photo. A touch skips it.

@@ -281,3 +281,73 @@ def test_the_welcome_banner_stays_up_while_the_booth_tries_the_queue_again():
     queue.printer['printer-state'] = 4
 
     assert printer.get_queue_problem([7]) == ([7], 'paper')
+
+
+# --- what the service screen is told ------------------------------------------
+
+class DescribedQueue(FakeQueue):
+    """A queue that also answers for its supplies, as IPP's marker-levels."""
+
+    def __init__(self, levels=None, **kwargs):
+        super().__init__(**kwargs)
+        self.levels = levels
+
+    def getPrinterAttributes(self, name, requested_attributes=None):
+        return {} if self.levels is None else {'marker-levels': self.levels}
+
+
+def test_a_working_queue_describes_itself():
+    info = printer_on(DescribedQueue(state=3, jobs=2, levels=[43])).describe()
+
+    assert info == {'name': 'DS620', 'problem': None, 'paused': False, 'queued': 2, 'supply_percent': 43}
+
+
+def test_a_queue_out_of_paper_is_described_as_such_with_what_waits_in_it():
+    info = printer_on(DescribedQueue(state=5, message='Printer not ready: Paper End', jobs=3)).describe()
+
+    assert info['problem'] == 'paper'
+    assert info['queued'] == 3
+    assert info['paused'] is False
+
+
+def test_a_queue_paused_by_hand_is_told_apart_from_one_its_driver_stopped():
+    info = printer_on(DescribedQueue(state=5, message='Paused')).describe()
+
+    assert info['paused'] is True
+
+
+@pytest.mark.parametrize('levels, percent', [([43], 43), (43, 43), ([80, 12], 12), ([-1], None), ([], None), (None, None)])
+def test_supplies_are_a_percentage_or_nothing(levels, percent):
+    """IPP says 0 to 100, or a negative number for "unknown": never shown as a level."""
+    assert printer_on(DescribedQueue(levels=levels)).describe()['supply_percent'] == percent
+
+
+def test_a_driver_that_does_not_answer_for_its_supplies_is_not_an_error():
+    queue = DescribedQueue()
+
+    def refuse(name, requested_attributes=None):
+        raise RuntimeError('client-error-not-found')
+
+    queue.getPrinterAttributes = refuse
+
+    assert printer_on(queue).describe()['supply_percent'] is None
+
+
+def test_cups_not_answering_is_described_as_out_of_reach_not_raised():
+    printer = printer_on(DescribedQueue())
+
+    def refuse():
+        raise RuntimeError('CUPS is down')
+
+    printer._connect = refuse
+
+    assert printer.describe()['problem'] == 'unavailable'
+
+
+def test_describing_a_queue_asks_on_a_connection_of_its_own():
+    """It runs on the service screen's thread while the booth's is in use."""
+    booth_connection, own_connection = DescribedQueue(state=5, message='Paper End'), DescribedQueue(state=3)
+    printer = printer_on(booth_connection)
+    printer._connect = lambda: own_connection
+
+    assert printer.describe()['problem'] is None

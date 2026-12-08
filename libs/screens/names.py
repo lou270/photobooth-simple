@@ -17,3 +17,4 @@ class ScreenNames:
     REVIEW = 'review'
     COPYING = 'copying'
     REMOTE_GALLERY = 'remote_gallery'
+    SERVICE = 'service'

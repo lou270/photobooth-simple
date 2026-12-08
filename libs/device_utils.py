@@ -41,6 +41,8 @@ class PrintDevice:
         pass
 
 class Cv2Camera(Camera):
+    BACKEND = 'opencv'
+
     def __init__(self, port=-1):
         self._preview_lock = threading.Lock()
         self._camera_lock = threading.Lock()
@@ -143,6 +145,10 @@ class Cv2Camera(Camera):
         return True
 
 class Gphoto2Camera(Camera):
+    BACKEND = 'gphoto2'
+    # How long describe() waits for the camera to be free. A capture holds it
+    # for seconds; the service screen would rather repeat what it knew.
+    DESCRIBE_LOCK_SECONDS = 2
     # Failures that mean the handle has lost the body, not that the body is busy:
     # GP_ERROR_IO and GP_ERROR_IO_USB_FIND. Retrying on the same handle cannot
     # cure them, only reopening it can.
@@ -317,6 +323,50 @@ class Gphoto2Camera(Camera):
 
         if wrote_any_setting:
             self._instance.commit_config(config)
+
+    def _settings_the_dial_ignores(self, profile, mode):
+        """The configured settings this exposure mode will not take.
+
+        _set_parameters() skips them with a line in the log, which nobody reads
+        during an event: the photos simply come out at whatever the body chose.
+        """
+        if mode is None:
+            return ()
+        ignored = []
+        for setting in ('SHUTTERSPEED', 'APERTURE'):
+            _path, required_modes = profile.get(setting, (None, None))
+            configured = (self._get_param(self.dslr_capture_params, setting)
+                          or self._get_param(self.dslr_liveview_params, setting))
+            if configured and required_modes is not None and mode not in required_modes:
+                ignored.append(setting)
+        return tuple(ignored)
+
+    def describe(self):
+        """The body's own account of itself: model, exposure dial, battery.
+
+        None for what this model does not report. A body that no longer
+        answers is said to be silent rather than described from memory.
+        """
+        info = {'backend': self.BACKEND, 'responding': True}
+        if not self._camera_lock.acquire(timeout=self.DESCRIBE_LOCK_SECONDS):
+            return info
+        try:
+            config = self._instance.get_config()
+            manufacturer = self._read_config(config, '/main/status/manufacturer')
+            profile = self.DSLR_PROFILES.get(manufacturer) or {}
+            mode = self._read_config(config, profile['mode_path']) if 'mode_path' in profile else None
+            info.update(
+                model=self._read_config(config, '/main/status/cameramodel'),
+                battery=self._read_config(config, '/main/status/batterylevel'),
+                mode=mode,
+                ignored_settings=self._settings_the_dial_ignores(profile, mode),
+            )
+        except Exception as exc:
+            Logger.warning('Gphoto2Camera: the camera did not describe itself: %s', exc)
+            info['responding'] = False
+        finally:
+            self._camera_lock.release()
+        return info
 
     def _preview_loop(self):
         """Dedicated thread: continuous capture + decode so as not to block the UI."""
@@ -521,6 +571,8 @@ class Gphoto2Camera(Camera):
         return True
 
 class Picamera2Camera(Camera):
+    BACKEND = 'picamera2'
+
     def __init__(self, port=0):
         self._preview_lock = threading.Lock()
         self._camera_lock = threading.Lock()
@@ -926,7 +978,44 @@ class CupsPrinter(PrintDevice):
         """
         return (printer.get('printer-state-message') or '').strip().lower() == 'paused'
 
-    def get_problem(self, now=None):
+    def describe(self):
+        """What an operator is told about this queue: see health.check_printer.
+
+        Asked from the service screen's own thread, so on a connection of its
+        own, like get_pages.
+        """
+        info = {'name': self._name, 'problem': 'unavailable', 'paused': False, 'queued': 0, 'supply_percent': None}
+        if self._instance is None or not self._name:
+            return info
+        try:
+            connection = self._connect()
+            info['problem'] = self.get_problem(connection=connection)
+            printer = connection.getPrinters().get(self._name) or {}
+            info['paused'] = (printer.get('printer-state') == self.PRINTER_STATE_STOPPED
+                              and self._paused_by_hand(printer))
+            info['queued'] = len(self._queue_jobs(connection))
+            info['supply_percent'] = self._supply_percent(connection)
+        except Exception as exc:
+            Logger.warning('CupsPrinter: could not describe %s: %s', self._name, exc)
+        return info
+
+    def _supply_percent(self, connection):
+        """What is left of the ribbon or the ink, in percent, or None when the driver does not say.
+
+        IPP's marker-levels: 0 to 100, or a negative number for "unknown". The
+        lowest of them, on a printer with several.
+        """
+        try:
+            attributes = connection.getPrinterAttributes(self._name, requested_attributes=['marker-levels'])
+        except Exception:
+            return None
+        levels = attributes.get('marker-levels')
+        if isinstance(levels, int):
+            levels = [levels]
+        known = [level for level in levels or () if isinstance(level, int) and 0 <= level <= 100]
+        return min(known) if known else None
+
+    def get_problem(self, now=None, connection=None):
         """Why this queue cannot print a guest's photo now, or None when it can.
 
         For a stopped queue, what stopped it (see why_stopped): 'paper',
@@ -939,17 +1028,21 @@ class CupsPrinter(PrintDevice):
         meantime the queue looks like it is printing: the guest would read
         that their photo is coming out, every thirty seconds, for as long as
         nobody refills the printer.
+
+        On the booth's own connection unless given another: a caller on a
+        thread of its own brings one.
         """
         if self._instance is None or not self._name:
             return 'unavailable'
+        connection = connection or self._instance
         try:
-            printer = self._instance.getPrinters().get(self._name)
+            printer = connection.getPrinters().get(self._name)
             if not printer or printer.get('printer-is-accepting-jobs') is False:
                 return 'unavailable'
             if printer.get('printer-state') == self.PRINTER_STATE_STOPPED:
                 return self.why_stopped(printer)
             problem = self._resumed_problem(time.monotonic() if now is None else now)
-            if problem and self._queue_jobs(self._instance):
+            if problem and self._queue_jobs(connection):
                 return problem
             return None
         except Exception as e:
@@ -1066,6 +1159,22 @@ class DeviceUtils:
                 'This app requires at least a piCamera, a DSLR or a webcam to work. '
                 'Set CAMERA = fake in config.ini to run without hardware.'
             )
+
+    def describe_cameras(self):
+        """(capture, preview) as each camera describes itself, for the service screen.
+
+        preview is None when one camera does both, which is every booth but a
+        hybrid one.
+        """
+        capture = self._capture.describe() if self._capture is not None else None
+        preview = None
+        if self._preview is not None and self._preview is not self._capture:
+            preview = self._preview.describe()
+        return capture, preview
+
+    def describe_printer(self):
+        """The queue as CupsPrinter.describe() tells it, or None when the booth found none."""
+        return self._printer.describe() if self._printer is not None else None
 
     def has_physical_flash(self):
         return self._capture.has_physical_flash()

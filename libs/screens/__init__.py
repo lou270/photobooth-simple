@@ -14,6 +14,7 @@ from libs.screens.processing import ProcessingScreen
 from libs.screens.remote_gallery import RemoteGalleryScreen
 from libs.screens.review import ReviewScreen
 from libs.screens.select_format import SelectFormatScreen
+from libs.screens.service import ServiceScreen
 from libs.screens.start import StartScreen
 
 __all__ = [
@@ -21,5 +22,5 @@ __all__ = [
     'StartScreen', 'SelectFormatScreen', 'ErrorScreen', 'CountdownScreen',
     'ConfirmCaptureScreen', 'ProcessingScreen', 'ReviewScreen',
     'CopyingScreen', 'RemoteGalleryScreen', 'PrintingScreen', 'QRCodePopup',
-    'LoadingScreen',
+    'LoadingScreen', 'ServiceScreen',
 ]

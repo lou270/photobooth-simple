@@ -1,0 +1,23 @@
+// Written by PhotoBooth's install.sh; running it again overwrites this file.
+//
+// The booth runs as ${PHOTOBOOTH_USER}, alone on the screen, with no keyboard
+// to type a password on. Its service screen sets the clock of a machine that
+// has no internet, switches it off and reboots it. Those go through systemd's
+// own tools, which ask polkit whether that user may: yes for the actions
+// below, and for nothing else.
+//
+// The -multiple-sessions ones are what systemd asks for while someone else is
+// logged in, an operator on SSH or on the second console for instance.
+polkit.addRule(function(action, subject) {
+    var allowed = [
+        "org.freedesktop.timedate1.set-time",
+        "org.freedesktop.timedate1.set-ntp",
+        "org.freedesktop.login1.power-off",
+        "org.freedesktop.login1.power-off-multiple-sessions",
+        "org.freedesktop.login1.reboot",
+        "org.freedesktop.login1.reboot-multiple-sessions"
+    ];
+    if (subject.user == "${PHOTOBOOTH_USER}" && allowed.indexOf(action.id) >= 0) {
+        return polkit.Result.YES;
+    }
+});

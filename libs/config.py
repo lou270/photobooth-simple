@@ -1,6 +1,7 @@
 import configparser
 import ast
 import logging
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -52,6 +53,7 @@ TIMING_OPTIONS = {
     'remote_gallery_home': ('PHONE_PHOTOS_IDLE_SECONDS', 5),
     'error_home': ('ERROR_IDLE_SECONDS', 5),
     'qr_popup': ('QR_CODES_IDLE_SECONDS', 10),
+    'service_home': ('SERVICE_IDLE_SECONDS', 20),
     'print_min': ('PRINT_SCREEN_MIN_SECONDS', 0),
     'shot_timeout': ('CAPTURE_TIMEOUT_SECONDS', 3),
     'print_sheet_timeout': ('PRINT_SHEET_TIMEOUT_SECONDS', 30),
@@ -78,6 +80,16 @@ DEFAULT_CHEVRONS_COUNTDOWN_PERCENT = 100
 CHEVRONS_DRIVERS = ('gpio', 'serial')
 # UART3 (dtoverlay=uart3), TX on GPIO 4: leaves the console port and Bluetooth alone.
 DEFAULT_CHEVRONS_SERIAL_PORT = '/dev/ttyAMA3'
+
+# The code that opens the service screen on the booth itself: digits, because a
+# keypad is all a booth without a keyboard can offer, and enough of them that
+# a guest does not find it by tapping.
+SERVICE_PIN_PATTERN = re.compile(r'\d{4,8}')
+
+
+def is_valid_service_pin(pin):
+    return bool(pin) and SERVICE_PIN_PATTERN.fullmatch(pin) is not None
+
 
 # What Config() raises over the file itself rather than over a value in it:
 # missing, not UTF-8, or a line configparser cannot take - an option written
@@ -348,6 +360,17 @@ class Config:
     def get_admin_password(self):
         password = self._get_string(('Global',), 'ADMIN_PASSWORD', fallback='').strip()
         return password if password and password.upper() != 'NONE' else None
+
+    def get_service_pin(self):
+        """The code asked before the service screen opens, or None for no code.
+
+        Returned as written, even when it is not one a keypad can type (see
+        is_valid_service_pin): the service screen then stays closed and says
+        why, the way a weak ADMIN_PASSWORD keeps the admin pages shut. Reading
+        a mistyped code as "no code" would open the screen to every guest.
+        """
+        pin = self._get_string(('Global',), 'SERVICE_PIN', fallback='').strip()
+        return pin if pin and pin.upper() != 'NONE' else None
 
     def get_web_port(self):
         return self._get_int(('Web', 'Global'), 'WEB_PORT', fallback=80)

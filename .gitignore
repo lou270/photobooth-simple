@@ -9,6 +9,9 @@ logs/
 config.ini
 # Signs the admin login cookie so it survives a restart; per booth, never commit it.
 .web_session_key
+# Left by the service screen when the clock is set by hand: see libs/system_control.py.
+.ntp_paused
+.clock_set
 # Virtual environment created by install.sh
 .venv/
 # Machine profile: which hardware this particular booth has.

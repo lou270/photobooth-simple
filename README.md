@@ -20,6 +20,7 @@ with no hardware at all for development.
 - [Running the booth](#running-the-booth)
 - [Configuration](#configuration)
 - [Web interface](#web-interface)
+- [Service screen](#service-screen)
 - [Dressing the booth for an event](#dressing-the-booth-for-an-event)
 - [Templates and the template editor](#templates-and-the-template-editor)
 - [Guest network and QR codes](#guest-network-and-qr-codes)
@@ -55,6 +56,9 @@ with no hardware at all for development.
 
 - **Web admin:** every setting in a typed form with its default and its help text,
   logs, statistics, bulk download, moderation of phone photos, restart.
+- **Service screen:** on the booth itself, behind a long press and a code: the
+  state of the camera, the printer, the network, the storage and the lights, the
+  clock, restart and switch off.
 - **Template editor:** a browser-based layout designer with levels, images, shapes,
   photo slots and variable texts, sized from the printer's own driver.
 - **Dressed for each event:** welcome title, subtitle, lettering, background
@@ -288,6 +292,59 @@ The operator pages need `ADMIN_PASSWORD`: at least 10 characters and not a
 well-known value, or the admin stays disabled while the booth keeps taking
 photos. Five wrong attempts lock a client out for five minutes. A login lasts 30
 days, and changing the password logs every other browser out.
+
+## Service screen
+
+The web admin needs a phone or a laptop on the booth's network. The service
+screen is for when there is neither, or when the network is what failed: it is
+on the booth's own screen, and worked with a finger.
+
+**Opening it.** Hold a finger for three seconds on the top right corner of the
+welcome screen, where the version shows at power-up. A tap there starts a
+session like anywhere else; only the hold opens the way in. With `SERVICE_PIN`
+set (4 to 8 digits), a keypad asks for the code first, and five wrong codes
+lock it for five minutes. An error that waits for an operator - a full disk, a
+camera that would not come back - shows a **SERVICE** button beside
+**RESTART**, behind the same code.
+
+**What it shows.** One row per part of the booth, refreshed every few seconds,
+each with a line saying what is wrong and what to do about it:
+
+| Row | What it reports |
+| --- | --- |
+| Camera | The body and its battery; a mode dial on which the configured shutter speed or aperture is ignored; a body that stopped answering |
+| Printer | Out of paper, ribbon used up, cover open, jam, queue paused by hand or unknown to CUPS; sheets waiting; prints against `MAX_PRINTS` |
+| Network and QR codes | The address the QR codes carry and how it is reached; codes that point at the debug hotspot or nowhere; the web server |
+| Storage | Free space against the thresholds that stop the booth, sessions saved, USB drive |
+| Lights | Ring light and chevrons, and why one asked for in `config.ini` is not driven |
+| System | Version, clock, temperature, and a Raspberry Pi that is under voltage |
+
+A row turns amber for something to look at and red for something that keeps the
+booth from doing its job. A part switched off in `config.ini` is grey: it is
+not missing.
+
+**What it does.**
+
+- **Set the clock:** a Pi keeps no clock while unplugged, and a booth on a
+  travel router never hears from a time server, so the date printed on the
+  photos (`{date}`) is whatever the last evening left. Day, month, year, hour
+  and minute each sit between a plus and a minus; a button held keeps stepping.
+- **Admin QR code:** leads a phone to `/admin`, joining the guests' network
+  first when `[WiFi]` describes one.
+- **Restart the app**, **Reboot** and **Switch off**, each asked twice. Switch
+  the booth off here rather than by its plug: the Pi's storage does not always
+  survive the plug.
+
+The screen closes on its own after two minutes without a touch
+(`SERVICE_IDLE_SECONDS`), so an operator called away does not leave it to the
+guests.
+
+Setting the clock, rebooting and switching off are the host's business, and the
+booth runs as an ordinary user: `install.sh` writes a polkit rule
+(`/etc/polkit-1/rules.d/49-photobooth-service.rules`) allowing that user those
+three actions and nothing else. Without it the screen still opens and reports;
+those buttons then say the booth is not allowed. See
+[INSTALLATION.md](INSTALLATION.md#the-service-screen).
 
 ## Dressing the booth for an event
 
@@ -525,6 +582,9 @@ too little room.
   `SHARE` says: `SHARE` only shows or hides the button on the review screen.
 - `config.ini` holds the admin password and `.web_session_key` signs the admin
   cookie: neither is in the repository, and neither should be.
+- The service screen restarts and switches off the booth from a screen every
+  guest can touch. A three-second hold on an unmarked corner keeps accidents
+  out, not curiosity: set `SERVICE_PIN` for an event.
 - The installer opens CUPS's administration to the network
   (`cupsctl --remote-admin --remote-any`) so the printer can be managed from
   `https://<booth-ip>:631/admin/`; it is protected by the system account's password.
@@ -588,6 +648,8 @@ libs/
   remote_store.py       Queue of photos sent from phones
   stats_store.py        Usage statistics and print quota
   usb_transfer.py       USB export
+  health.py             What state each part of the booth is in: service screen, doctor
+  system_control.py     Set the host's clock, switch it off, reboot it
   event.py, i18n.py,    Event texts and fonts, translations, tunable delays,
   timings.py, ...       network addresses, shared Kivy widgets
 web/                    HTML pages, the template editor and its assets
@@ -603,7 +665,10 @@ doc/                    Screenshots, Photoshop overlays, DS620 PPD
 
 ## Troubleshooting
 
-Start with `./setup/doctor.sh`: it checks the Python environment, `config.ini`
+At the booth, during an event, start with the [service screen](#service-screen):
+it says what is wrong with the camera, the printer, the network, the storage and
+the lights in the booth's own words. Over SSH, start with `./setup/doctor.sh`:
+it checks the Python environment, `config.ini`
 and the admin password, the camera backends, the printer queue, the lights, free
 disk space, the systemd units, the web server and the address the QR codes carry.
 Common problems and their fixes are in

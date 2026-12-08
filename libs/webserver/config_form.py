@@ -18,7 +18,7 @@ import configparser
 import re
 
 from libs import event, i18n, timings
-from libs.config import TIMING_OPTIONS
+from libs.config import TIMING_OPTIONS, is_valid_service_pin
 
 # A choice is (value, translation key). A key of None shows the value itself,
 # for values that read the same in every language, such as a shutter speed.
@@ -183,6 +183,9 @@ CONFIG_FORM_SECTIONS = (
         'id': 'access',
         'fields': (
             {'section': 'Global', 'option': 'ADMIN_PASSWORD', 'control': 'password', 'placeholder_key': 'web.config.password_placeholder'},
+            # Shown as written: this page is behind the admin password, and a
+            # code nobody can read back is a service screen nobody can open.
+            {'section': 'Global', 'option': 'SERVICE_PIN', 'control': 'text', 'placeholder': '4821', 'none_means_empty': True, 'default': 'None', 'default_key': 'web.config.value.no_code'},
             {'section': 'Web', 'option': 'WEB_PORT', 'advanced': True, 'control': 'number', 'number_type': 'int', 'min': 1, 'max': 65535, 'step': 1, 'default': '80'},
             {'section': 'Web', 'option': 'WEB_HOST', 'advanced': True, 'control': 'text', 'placeholder': '0.0.0.0', 'default': '0.0.0.0'},
             {'section': 'Log', 'option': 'LOG_RETENTION_DAYS', 'advanced': True, 'control': 'number', 'number_type': 'int', 'min': 1, 'step': 1, 'unit': 'days', 'default': '14'},
@@ -387,6 +390,12 @@ def coerce_value(field_spec, submitted_value, current_value, lang=i18n.DEFAULT_L
 
     if option == 'CALIBRATION':
         return value or 'None'
+
+    if option == 'SERVICE_PIN':
+        # Refused here rather than saved: a code the keypad cannot type would
+        # close the service screen until someone edited the file again.
+        if value and value.upper() != 'NONE' and not is_valid_service_pin(value):
+            raise ValueError(i18n.translate(lang, 'web.config.errors.not_a_pin', label=field_label(field_spec, lang)))
 
     if field_spec['control'] == 'color':
         color = event.parse_background_color(value)

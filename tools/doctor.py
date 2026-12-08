@@ -31,6 +31,8 @@ os.environ.setdefault('KIVY_NO_CONSOLELOG', '1')
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from libs import health  # noqa: E402
+
 OK, WARN, FAIL, SKIP = 'OK', 'WARN', 'FAIL', 'SKIP'
 
 COLORS = {
@@ -195,25 +197,17 @@ def check_printer(report, config):
         report.add(SKIP, 'Printer', 'PRINTER = None, printing disabled')
         return
 
-    cups = try_import('cups')
-    if cups is None:
+    # The probes are the service screen's own (libs/health.py): what this says
+    # over SSH and what the booth says on its screen cannot disagree.
+    problem, detail = health.print_queue_problem(printer_name)
+    if problem == 'no_cups':
         report.add(FAIL, 'Printer', 'python3-cups not installed but PRINTER is set')
-        return
-
-    try:
-        connection = cups.Connection()
-        printers = connection.getPrinters()
-    except Exception as error:
-        report.add(FAIL, 'Printer', f'cannot reach the CUPS daemon: {error}')
-        return
-
-    if printer_name not in printers:
-        known = ', '.join(sorted(printers)) or 'none'
-        report.add(FAIL, 'Printer', f"CUPS has no queue named '{printer_name}' (known: {known})")
-        return
-
-    state = printers[printer_name].get('printer-state-message') or ''
-    report.add(OK, 'Printer', f"'{printer_name}' registered{f' - {state}' if state else ''}")
+    elif problem == 'unreachable':
+        report.add(FAIL, 'Printer', f'cannot reach the CUPS daemon: {detail}')
+    elif problem == 'no_queue':
+        report.add(FAIL, 'Printer', f"CUPS has no queue named '{printer_name}' (known: {detail or 'none'})")
+    else:
+        report.add(OK, 'Printer', f"'{printer_name}' registered{f' - {detail}' if detail else ''}")
 
 
 def check_led(report, config):
@@ -221,16 +215,13 @@ def check_led(report, config):
         report.add(SKIP, 'LED ring', 'RINGLED = False')
         return
 
-    if try_import('spidev') is None:
+    problem = health.led_ring_problem()
+    if problem == 'no_spidev':
         report.add(FAIL, 'LED ring', 'RINGLED = True but spidev is not installed')
-        return
-
-    devices = sorted(Path('/dev').glob('spidev*'))
-    if not devices:
+    elif problem == 'no_spi_device':
         report.add(FAIL, 'LED ring', 'no /dev/spidev*; enable SPI and reboot')
-        return
-
-    report.add(OK, 'LED ring', f'spidev present ({devices[0].name})')
+    else:
+        report.add(OK, 'LED ring', f'spidev present ({health.spi_devices()[0]})')
 
 
 def service_active(name):
@@ -245,17 +236,20 @@ def check_chevrons(report, config):
         report.add(SKIP, 'LED chevrons', 'CHEVRONS = False')
         return
 
-    if config.get_chevrons_driver() == 'serial':
-        port = config.get_chevrons_serial_port()
-        if try_import('serial') is None:
+    driver = config.get_chevrons_driver()
+    port = config.get_chevrons_serial_port()
+    problem = health.chevrons_problem(driver, port)
+
+    if driver == 'serial':
+        if problem == 'no_pyserial':
             report.add(FAIL, 'LED chevrons', 'CHEVRONS_DRIVER = serial but pyserial is not installed (python3-serial)')
-        elif not Path(port).exists():
+        elif problem == 'no_port':
             report.add(FAIL, 'LED chevrons', f'no {port}; add dtoverlay=uart3 to /boot/firmware/config.txt and reboot')
         else:
             report.add(OK, 'LED chevrons', f'RP2040 expected on {port}')
         return
 
-    if try_import('gpiozero') is None:
+    if problem == 'no_gpiozero':
         report.add(FAIL, 'LED chevrons', 'CHEVRONS = True but gpiozero is not installed')
         return
 

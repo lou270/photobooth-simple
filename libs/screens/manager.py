@@ -14,6 +14,7 @@ from libs.screens.processing import ProcessingScreen
 from libs.screens.remote_gallery import RemoteGalleryScreen
 from libs.screens.review import ReviewScreen
 from libs.screens.select_format import SelectFormatScreen
+from libs.screens.service import ServiceScreen
 from libs.screens.start import StartScreen
 
 
@@ -40,6 +41,7 @@ class ScreenMgr(ScreenNames, ScreenManager):
             self.PRINTING           : PrintingScreen(app, name=self.PRINTING),
             self.REVIEW             : ReviewScreen(app, name=self.REVIEW),
             self.COPYING            : CopyingScreen(app, name=self.COPYING),
+            self.SERVICE            : ServiceScreen(app, name=self.SERVICE),
         }
         # Only built where it can be reached: the welcome screen offers the way
         # in under the same condition, and an unused screen still costs textures.

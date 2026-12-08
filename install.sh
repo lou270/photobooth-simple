@@ -639,6 +639,35 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Service screen
+# ---------------------------------------------------------------------------
+
+print_info "Service screen"
+
+# The booth's service screen sets the clock, switches the machine off and
+# reboots it, as the ordinary user the booth runs as and with no keyboard to
+# type a password on. systemd's tools ask polkit whether that user may: this
+# rule says yes for those three, and for nothing else. Without it the service
+# screen still opens and reports on the booth; those buttons then say the
+# booth is not allowed.
+#
+# A step that fails here must not stop the install: the booth takes photos
+# without it. polkitd is the package name from Bookworm on, where rules are
+# the .rules files written below.
+POLKIT_RULES_DIR=/etc/polkit-1/rules.d
+if ! has_systemd; then
+    print_skip "No systemd here; the service screen cannot set the clock or switch the machine off."
+elif ! apt_ensure polkitd; then
+    print_warning "polkit did not install; the service screen cannot set the clock or switch the machine off."
+elif ! is_dry_run && ! sudo test -d "$POLKIT_RULES_DIR"; then
+    print_warning "No $POLKIT_RULES_DIR on this host; the service screen cannot set the clock or switch the machine off."
+else
+    PHOTOBOOTH_USER="$(id -un)"
+    export PHOTOBOOTH_USER
+    render "$TEMPLATES/49-photobooth-service.rules.tmpl" "$POLKIT_RULES_DIR/49-photobooth-service.rules" 0644
+fi
+
+# ---------------------------------------------------------------------------
 # Autostart
 # ---------------------------------------------------------------------------
 

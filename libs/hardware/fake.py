@@ -21,6 +21,8 @@ class FakeCamera(Camera):
     what makes the capture timeout and recovery paths testable without hardware.
     """
 
+    BACKEND = 'fake'
+
     def __init__(self, size=(1280, 720), fps=30, capture_delay=0.0, has_flash=False):
         self._width, self._height = int(size[0]), int(size[1])
         self._preview_fps = max(1, int(fps))

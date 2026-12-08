@@ -17,7 +17,18 @@ class Camera:
 
     _instance = None
 
+    # What the service screen and its translations know this backend by.
+    BACKEND = 'unknown'
+
     # --- capabilities ----------------------------------------------------
+
+    def describe(self):
+        """What an operator is told about this camera: see health.check_camera.
+
+        A backend that can ask its hardware more - a model name, a battery
+        level - adds it here. Called off the UI thread.
+        """
+        return {'backend': self.BACKEND, 'responding': self.is_healthy()}
 
     def get_preview_fps(self):
         """Refresh rate the preview widget should aim for."""

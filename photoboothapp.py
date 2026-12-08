@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 
 import configparser
+import hmac
 import os
 import shutil
 import sys
@@ -40,22 +41,24 @@ from kivy.core.window import Window
 from kivy.logger import Logger
 from kivy.uix.screenmanager import FadeTransition
 
-from libs.config import load_config
+from libs.config import is_valid_service_pin, load_config
 from libs.core import ProcessRunner, SessionStorage
 from libs.device_utils import CupsPrinter, DeviceUtils
 from libs.file_utils import FileUtils
 from libs.imaging import DEFAULT_FILTER, apply_filter, apply_filter_to_file
-from libs import event, i18n, touch_source
+from libs import event, health, i18n, system_control, touch_source
+from libs.login_throttle import LoginThrottle
 from libs.net_utils import build_url, build_wifi_payload
 from libs.screens import LoadingScreen, ScreenMgr
 from libs.screens.theme import ICON_ERROR_TRIGGER, set_background_color
-from libs.hardware.chevrons import create_chevrons
-from libs.hardware.led import create_led
+from libs.hardware.chevrons import NullChevrons, create_chevrons
+from libs.hardware.led import NullLed, create_led
 from libs.remote_store import RemoteStore
 from libs.stats_store import StatsStore
 from libs.template_collage import load_templates
 from libs.timings import TIMINGS
 from libs.usb_transfer import UsbTransfer
+from libs.version import APP_VERSION
 from libs.webserver import WebServer
 
 RINGLED = None
@@ -134,6 +137,10 @@ class PhotoboothApp(App):
         TIMINGS.update(config.get_timings())
         set_background_color(config.get_background_color())
         self.FULLSCREEN = config.get_fullscreen()
+        # The code asked on the booth before its service screen opens, and the
+        # count of wrong ones: kept here so closing the keypad does not reset it.
+        self.SERVICE_PIN = config.get_service_pin()
+        self._service_throttle = LoginThrottle()
         self.SHARE = config.get_share()
         self.WEB_PORT = config.get_web_port()
         self.WEB_HOST = config.get_web_host()
@@ -423,6 +430,12 @@ class PhotoboothApp(App):
         if self.PRINTER:
             threading.Thread(target=self._watch_printer, name='photobooth-printer-watch', daemon=True).start()
 
+        # A clock set backwards from the service screen holds the host's time
+        # synchronisation off until starting it can no longer undo the setting
+        # (see system_control.set_clock). Asked again each time the booth
+        # starts: it does nothing until then.
+        threading.Thread(target=system_control.resume_time_sync, name='photobooth-time-sync', daemon=True).start()
+
         # The web server always runs for gallery/admin access; SHARE only controls UI buttons.
         abs_save_directory = os.path.abspath(self.save_directory)
         self.web_server = WebServer(
@@ -497,6 +510,9 @@ class PhotoboothApp(App):
             self.usb_transfer.stop()
         if getattr(self, 'devices', None):
             self.devices.close()
+        # Only when that cannot move the clock, so restarting the booth never
+        # undoes a setting; and quickly, systemd is waiting for it to leave.
+        system_control.resume_time_sync(timeout=system_control.QUICK_TIMEOUT_SECONDS)
 
     def request_restart(self):
         """Request a clean application restart from a background thread."""
@@ -525,6 +541,144 @@ class PhotoboothApp(App):
             show_continue=show_continue,
             show_restart=show_restart,
         )
+
+    # --- the service screen -------------------------------------------------
+
+    def check_service_pin(self, digits):
+        """(accepted, seconds to wait) for a code typed on the booth's keypad.
+
+        Wrong codes are counted the way wrong admin passwords are: a booth
+        left alone with its guests all evening is one a patient guest can try
+        ten thousand codes on.
+        """
+        key = 'booth'
+        wait = self._service_throttle.retry_after(key)
+        if wait:
+            return False, wait
+        pin = self.SERVICE_PIN or ''
+        if is_valid_service_pin(pin) and hmac.compare_digest(str(digits).encode(), pin.encode()):
+            self._service_throttle.record_success(key)
+            return True, 0
+        return False, self._service_throttle.record_failure(key)
+
+    def is_admin_enabled(self):
+        """Whether the admin pages accept a login at all (see ADMIN_PASSWORD)."""
+        web_server = getattr(self, 'web_server', None)
+        return web_server is not None and web_server.admin_password is not None
+
+    def get_health_report(self):
+        """How each part of the booth is doing, as libs/health.py judges it.
+
+        Asks CUPS, the camera and the host: call it off the UI thread. A part
+        that cannot be read is reported as such rather than taking the others
+        down with it, on the one screen meant to be looked at when things fail.
+        """
+        report = []
+        for key, check in (
+            ('camera', self._camera_health),
+            ('printer', self._printer_health),
+            ('network', self._network_health),
+            ('storage', self._storage_health),
+            ('lights', self._lights_health),
+            ('system', self._system_health),
+        ):
+            try:
+                report.append(check())
+            except Exception as exc:
+                Logger.error('PhotoboothApp: could not check the %s: %s', key, exc)
+                Logger.error(traceback.format_exc())
+                report.append(health.Check(key, health.WARN, (health.Fact('unreadable', {}),)))
+        return report
+
+    def _camera_health(self):
+        return health.check_camera(*self.devices.describe_cameras())
+
+    def _printer_health(self):
+        if not self.PRINTER:
+            return health.check_printer(None)
+        info = self.devices.describe_printer()
+        missing = None
+        if info is None:
+            # No queue when the booth started. CUPS knowing it now means the
+            # printer was registered since: only a restart picks it up.
+            missing = health.print_queue_problem(self.PRINTER)[0] or 'not_at_start'
+        return health.check_printer(self.PRINTER, info, missing=missing, prints=self.get_print_limit_info())
+
+    def _network_health(self):
+        web_server = self.web_server
+        return health.check_network(
+            self.get_public_url('/'),
+            health.list_addresses(),
+            web_running=web_server is not None and web_server.server is not None,
+            guests_need_it=bool(self.SHARE or self.REMOTE_CAPTURE),
+            fixed=bool(self._public_url_override),
+            local_only=self.WEB_HOST in ('127.0.0.1', 'localhost', '::1'),
+        )
+
+    def _storage_health(self):
+        try:
+            usage = self.storage.get_disk_usage()
+        except OSError as exc:
+            Logger.warning('PhotoboothApp: disk usage check failed: %s', exc)
+            usage = None
+        try:
+            sessions = sum(1 for entry in os.scandir(self.save_directory) if entry.is_dir())
+        except OSError:
+            sessions = None
+        drives = len(UsbTransfer.get_current_removable_media()) if self.USB_EXPORT else 0
+        return health.check_storage(
+            usage, self.DISK_MIN_FREE_GB, self.DISK_MAX_USED_PERCENT,
+            sessions=sessions, usb_export=self.USB_EXPORT, usb_drives=drives,
+        )
+
+    def _lights_health(self):
+        config = self._config
+        ring = {
+            'enabled': config.get_ringled(),
+            'active': not isinstance(self.ringled, NullLed),
+            'pixels': config.get_ringled_pixels(),
+        }
+        if ring['enabled'] and not ring['active']:
+            ring['problem'] = health.led_ring_problem()
+
+        driver = config.get_chevrons_driver()
+        port = config.get_chevrons_serial_port()
+        chevrons = {
+            'enabled': config.get_chevrons(),
+            'active': not isinstance(self.chevrons, NullChevrons),
+            'driver': driver,
+            'port': port,
+            'failing': self.chevrons.is_failing(),
+        }
+        if chevrons['enabled'] and not chevrons['active']:
+            chevrons['problem'] = health.chevrons_problem(driver, port)
+        return health.check_lights(ring, chevrons)
+
+    def _system_health(self):
+        return health.check_system(
+            APP_VERSION,
+            clock_synchronized=health.read_clock_synchronized(),
+            clock_set_by_hand=system_control.clock_set_by_hand(),
+            temperature=health.read_temperature(),
+            throttled=health.read_throttled(),
+        )
+
+    def _run_system_command(self, command, on_done):
+        """Run a libs/system_control call off the UI thread; on_done(result) is called back on it."""
+        def work():
+            result = command()
+            Clock.schedule_once(lambda dt: on_done(result), 0)
+
+        threading.Thread(target=work, name='photobooth-system-command', daemon=True).start()
+
+    def set_system_clock(self, moment, on_done):
+        self._run_system_command(lambda: system_control.set_clock(moment), on_done)
+
+    def power_off_machine(self, on_done):
+        self._run_system_command(system_control.power_off, on_done)
+
+    def reboot_machine(self, on_done):
+        self._run_system_command(system_control.reboot, on_done)
 
     def start_session(self):
         """Where a guest goes when they ask to begin.

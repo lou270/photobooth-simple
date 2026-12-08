@@ -1,0 +1,589 @@
+"""The service screen: what state the booth is in, for whoever looks after it.
+
+Reached from the booth itself, by a long press nobody stumbles on and a code
+when one is set, because that is where the operator is standing when something
+is wrong: with no laptop, and often because the network is the thing that
+failed. It shows one row per part of the booth - what libs/health.py makes of
+it - and holds the few things only someone at the booth can do: set the clock
+of a machine that has no internet, restart the application, switch the booth
+off properly rather than by its plug.
+
+Everything asked of the hardware goes through the application and off the UI
+thread: a printer that does not answer must not freeze the screen that is there
+to say so.
+"""
+
+import threading
+from datetime import datetime
+
+from kivy.clock import Clock
+from kivy.core.text import Label as CoreLabel
+from kivy.graphics import Color, RoundedRectangle
+from kivy.logger import Logger
+from kivy.uix.floatlayout import FloatLayout
+from kivy.uix.label import Label
+from kivy.uix.widget import Widget
+
+from libs import health
+from libs.config import is_valid_service_pin
+from libs.i18n import t
+from libs.kivywidgets import make_icon_button, short_side
+from libs.screens.base import ColorScreen, HomeTimeoutMixin
+from libs.screens.names import ScreenNames
+from libs.screens.popups import ChoicePopup, ClockPopup, PinPopup, QRCodePopup, make_text_button
+from libs.screens.theme import (
+    CANCEL_COLOR, HOME_COLOR, HOME_PROGRESS_COLOR, ICON_HOME, ICON_STATUS_FAIL, ICON_STATUS_OFF,
+    ICON_STATUS_OK, ICON_STATUS_WARN, ICON_TTF, SHARE_COLOR, STATUS_FAIL_COLOR, STATUS_OK_COLOR,
+    STATUS_WARN_COLOR, STEPPER_COLOR, Timing, darken_rgba,
+)
+
+# The rows, in the order a booth is set up: what takes the photo, what prints
+# it, how guests reach it, where it is kept, then the rest.
+ROWS = ('camera', 'printer', 'network', 'storage', 'lights', 'system')
+
+FACT_SEPARATOR = '  ·  '
+
+STATUS_ICONS = {
+    health.OK: ICON_STATUS_OK,
+    health.WARN: ICON_STATUS_WARN,
+    health.FAIL: ICON_STATUS_FAIL,
+    health.OFF: ICON_STATUS_OFF,
+}
+MUTED_COLOR = (1, 1, 1, 0.62)
+STATUS_COLORS = {
+    health.OK: STATUS_OK_COLOR,
+    health.WARN: STATUS_WARN_COLOR,
+    health.FAIL: STATUS_FAIL_COLOR,
+    health.OFF: MUTED_COLOR,
+}
+# A row that needs someone stands out from across the booth, not only once read.
+PLATE_COLOR = (1, 1, 1, 0.07)
+PLATE_FAIL_COLOR = darken_rgba(CANCEL_COLOR, 0.2)[:3] + (0.6,)
+
+
+def title_font():
+    return short_side(0.034)
+
+
+def detail_font():
+    return short_side(0.0275)
+
+
+def word_facts(facts):
+    """One line out of a check's facts, in the booth's language."""
+    line = FACT_SEPARATOR.join(t(f'service.facts.{fact.key}', **fact.params) for fact in facts)
+    # Facts are worded to follow one another; only the line starts a sentence.
+    return line[:1].upper() + line[1:]
+
+
+class ServiceRow(FloatLayout):
+    """One part of the booth: how it is doing, in a line, and what can be done about it.
+
+    Laid out in pixels from its own size rather than by nested layouts: the
+    icon, the two lines and the buttons have to stay aligned from one row to
+    the next whatever each row has to say.
+    """
+
+    def __init__(self, title, actions=(), **kwargs):
+        super(ServiceRow, self).__init__(size_hint=(None, None), **kwargs)
+        self.status = None
+
+        with self.canvas.before:
+            self._plate_color = Color(*PLATE_COLOR)
+            self._plate = RoundedRectangle()
+
+        self.icon = Label(font_name=ICON_TTF, size_hint=(None, None), halign='center', valign='middle')
+        self.title = Label(text=title, bold=True, size_hint=(None, None), halign='left', valign='bottom')
+        # Wrapped rather than shortened: what is wrong with the booth is the
+        # one text here that must not end in an ellipsis.
+        self.detail = Label(size_hint=(None, None), halign='left', valign='top')
+        for widget in (self.icon, self.title, self.detail):
+            self.add_widget(widget)
+
+        self.buttons = []
+        for text, on_release in actions:
+            button = make_text_button(text, STEPPER_COLOR, on_release, font=detail_font)
+            button.size_hint = (None, None)
+            self.buttons.append(button)
+            self.add_widget(button)
+
+        self.bind(pos=self._layout, size=self._layout)
+        self.show(health.OFF, t('service.checking'))
+
+    def show(self, status, text):
+        self.status = status
+        color = STATUS_COLORS[status]
+        self.icon.text = STATUS_ICONS[status]
+        self.icon.color = color
+        self.detail.text = text
+        # Green says nothing an operator needs to read twice: a line is only
+        # coloured when it asks for something.
+        self.detail.color = color if status in (health.WARN, health.FAIL) else MUTED_COLOR
+        self._plate_color.rgba = PLATE_FAIL_COLOR if status == health.FAIL else PLATE_COLOR
+        # A longer line may need a second one, and the block is centred again.
+        self._layout()
+
+    def _layout(self, *args):
+        if not self.width or not self.height:
+            return
+        self._plate.pos = self.pos
+        self._plate.size = self.size
+        self._plate.radius = [short_side(0.02)]
+
+        pad = short_side(0.024)
+        icon = min(self.height - pad, short_side(0.062))
+        self.icon.size = (icon, icon)
+        self.icon.font_size = icon
+        self.icon.pos = (self.x + pad, self.y + (self.height - icon) / 2.0)
+
+        # Buttons from the right edge inwards, each as wide as its words.
+        right = self.right - pad
+        button_height = min(self.height - short_side(0.024), short_side(0.085))
+        for button in reversed(self.buttons):
+            measure = CoreLabel(text=button.text, font_size=detail_font(), bold=True)
+            measure.refresh()
+            button.size = (measure.texture.size[0] + short_side(0.07), button_height)
+            button.pos = (right - button.width, self.y + (self.height - button_height) / 2.0)
+            right = button.x - short_side(0.014)
+
+        left = self.icon.right + pad * 0.8
+        text_width = max(1, right - left - (pad * 0.4 if self.buttons else 0))
+        title_height = title_font() * 1.18
+        self.title.font_size = title_font()
+        self.detail.font_size = detail_font()
+
+        # As many lines as the row has room for: one on the panel lying flat,
+        # two when a problem needs them, more on a panel stood upright.
+        line_height = detail_font() * 1.18
+        room = self.height - 2 * short_side(0.004) - title_height
+        self.detail.max_lines = max(1, int(room / line_height))
+        self.detail.text_size = (text_width, None)
+        self.detail.texture_update()
+        detail_height = min(room, max(line_height, self.detail.texture_size[1]))
+
+        # The two lines as one block, centred in the row.
+        block = title_height + detail_height
+        bottom = self.y + (self.height - block) / 2.0
+        self.detail.size = (text_width, detail_height)
+        self.detail.text_size = (text_width, detail_height)
+        self.detail.pos = (left, bottom)
+        self.title.size = (text_width, title_height)
+        self.title.text_size = self.title.size
+        self.title.pos = (left, bottom + detail_height)
+
+
+class ServiceDoor:
+    """The way into the service screen from another screen: the code first, when one is set.
+
+    Kept by the screen that offers the way in - the welcome screen's corner,
+    the error screen's button - so that screen can take the keypad down when it
+    leaves, and knows while it is up.
+
+    `back` returns (screen, kwargs) for where closing the service screen leads:
+    a booth in maintenance goes back to its error, not to a welcome screen that
+    would let a guest walk into the same wall.
+    """
+
+    # The keypad sits on screens that wait for a guest and must not be left up
+    # for the next one. Not a setting: every key gives the delay back.
+    KEYPAD_IDLE_SECONDS = 20
+
+    def __init__(self, screen, back=None, on_keypad_closed=None):
+        self.screen = screen
+        self.popup = None
+        self._back = back
+        self._on_keypad_closed = on_keypad_closed
+
+    @property
+    def is_open(self):
+        return self.popup is not None
+
+    def open(self, *args):
+        app = self.screen.app
+        if self.popup is not None:
+            return
+        if not app.SERVICE_PIN:
+            self._enter()
+            return
+        Logger.info('ServiceDoor: asking for the service code.')
+        self.popup = PinPopup(
+            check=app.check_service_pin,
+            on_accepted=self._enter,
+            usable=is_valid_service_pin(app.SERVICE_PIN),
+            on_dismiss=self.close,
+            auto_dismiss_seconds=self.KEYPAD_IDLE_SECONDS,
+        )
+        self.screen.add_widget(self.popup)
+
+    def close(self):
+        popup, self.popup = self.popup, None
+        if popup is None:
+            return
+        if popup.parent is not None:
+            popup.parent.remove_widget(popup)
+        if self._on_keypad_closed is not None:
+            self._on_keypad_closed()
+
+    def _enter(self):
+        self.close()
+        back = self._back() if self._back is not None else None
+        self.screen.app.transition_to(ScreenNames.SERVICE, back=back)
+
+
+class LongPressCorner(Widget):
+    """A patch of screen that answers a finger held on it, and nothing shorter.
+
+    How the operator reaches the service screen from the welcome screen without
+    a button a guest would press. A touch released early is handed to `on_tap`:
+    on a screen where any touch starts a session, a corner that swallowed taps
+    would be the one place the booth ignores people.
+    """
+
+    def __init__(self, seconds, on_long_press, on_tap=None, **kwargs):
+        super(LongPressCorner, self).__init__(size_hint=(None, None), **kwargs)
+        self.seconds = seconds
+        self._on_long_press = on_long_press
+        self._on_tap = on_tap
+        self._clock = None
+
+    def on_touch_down(self, touch):
+        if not self.collide_point(*touch.pos):
+            return False
+        touch.grab(self)
+        self._cancel()
+        self._clock = Clock.schedule_once(self._fire, self.seconds)
+        return True
+
+    def on_touch_move(self, touch):
+        if touch.grab_current is not self:
+            return False
+        if not self.collide_point(*touch.pos):
+            # Slid away: neither a press held nor a tap.
+            self._cancel()
+            touch.ungrab(self)
+        return True
+
+    def on_touch_up(self, touch):
+        if touch.grab_current is not self:
+            return False
+        touch.ungrab(self)
+        if self._clock is not None:
+            self._cancel()
+            if self._on_tap is not None:
+                self._on_tap()
+        return True
+
+    def _fire(self, dt):
+        self._clock = None
+        self._on_long_press()
+
+    def _cancel(self):
+        if self._clock is not None:
+            Clock.unschedule(self._clock)
+            self._clock = None
+
+
+class ServiceScreen(HomeTimeoutMixin, ColorScreen):
+    """
+    +------------------------------------+
+    | Service            08/12 21:42  (H)|
+    | (v) Camera    Canon EOS 1100D ...  |
+    | (x) Printer   Out of paper ...     |
+    | (v) Network   192.168.8.20 ...     |
+    | ...                                |
+    | [Admin QR]      [Restart] [Off]    |
+    +------------------------------------+
+    """
+
+    HOME_TIMEOUT_SECONDS = Timing('service_home')
+    # CUPS and the camera are asked each time: often enough to see a refilled
+    # printer come back, not so often that the camera is kept busy.
+    REFRESH_SECONDS = 5
+
+    def __init__(self, app, **kwargs):
+        Logger.info('ServiceScreen: __init__().')
+        super(ServiceScreen, self).__init__(**kwargs)
+        self.app = app
+        self._init_home_timeout()
+        self._back = None
+        self._refreshing = False
+        self._refresh_clock = None
+        self._tick_clock = None
+        self.popup = None
+
+        self.layout = FloatLayout()
+
+        self.lbl_title = Label(text=t('service.title'), bold=True, size_hint=(None, None),
+                               halign='left', valign='middle')
+        self.layout.add_widget(self.lbl_title)
+
+        # The date as the photos will carry it: it is the one thing on this
+        # screen an operator checks against their own watch.
+        self.lbl_clock = Label(size_hint=(None, None), halign='right', valign='middle', color=MUTED_COLOR)
+        self.layout.add_widget(self.lbl_clock)
+
+        self.btn_home = make_icon_button(
+            ICON_HOME,
+            size=0.1,
+            pos_hint={},
+            font=ICON_TTF,
+            font_size_fraction=0.05,
+            bgcolor=HOME_COLOR,
+            progress=True,
+            progress_color=HOME_PROGRESS_COLOR,
+            progress_line_width_fraction=0.04,
+            on_release=self.home_event,
+        )
+        self.layout.add_widget(self.btn_home)
+
+        row_actions = {
+            'system': [(t('service.actions.set_clock'), self.clock_event)],
+        }
+        self.rows = {}
+        for key in ROWS:
+            row = ServiceRow(t(f'service.rows.{key}'), actions=row_actions.get(key, ()))
+            self.rows[key] = row
+            self.layout.add_widget(row)
+
+        self.btn_admin_qr = make_text_button(t('service.actions.admin_qr'), SHARE_COLOR, self.admin_qr_event)
+        self.btn_restart = make_text_button(t('service.actions.restart_app'), HOME_COLOR, self.restart_event)
+        self.btn_power = make_text_button(t('service.actions.power'), CANCEL_COLOR, self.power_event)
+        self.footer = (self.btn_admin_qr, self.btn_restart, self.btn_power)
+        for button in self.footer:
+            button.size_hint = (None, None)
+            self.layout.add_widget(button)
+
+        self.add_widget(self.layout)
+        self.layout.bind(size=self._layout)
+        Clock.schedule_once(self._layout, 0)
+
+    # --- layout ---------------------------------------------------------------
+
+    def _layout(self, *args):
+        width, height = self.layout.size
+        if not width or not height:
+            return
+        side = min(width, height)
+        margin = side * 0.03
+        gap = side * 0.01
+        header = side * 0.13
+        footer = side * 0.125
+
+        home = self.btn_home.width
+        self.btn_home.pos = (width - margin - home, height - header + (header - home) / 2.0)
+        self.lbl_title.font_size = side * 0.058
+        self.lbl_title.size = (width * 0.4, header)
+        self.lbl_title.text_size = self.lbl_title.size
+        self.lbl_title.pos = (margin + side * 0.01, height - header)
+        self.lbl_clock.font_size = side * 0.036
+        clock_right = self.btn_home.x - margin
+        self.lbl_clock.size = (width * 0.45, header)
+        self.lbl_clock.text_size = self.lbl_clock.size
+        self.lbl_clock.pos = (clock_right - self.lbl_clock.width, height - header)
+
+        # The rows share what is between the header and the footer, up to a
+        # height past which a row is only air: on a panel stood upright they
+        # then sit under the header rather than spread down the screen.
+        room = height - header - footer
+        row_height = min((room - gap * (len(ROWS) - 1)) / len(ROWS), side * 0.24)
+        top = height - header
+        for key in ROWS:
+            row = self.rows[key]
+            row.size = (width - 2 * margin, row_height)
+            row.pos = (margin, top - row_height)
+            top -= row_height + gap
+
+        self._layout_footer(width, side, margin, footer)
+
+    def _layout_footer(self, width, side, margin, footer):
+        gap = side * 0.02
+        button_height = side * 0.092
+        y = (footer - button_height) / 2.0
+        font_size = side * 0.03
+        widths = []
+        for button in self.footer:
+            button.font_size = font_size
+            measure = CoreLabel(text=button.text, font_size=font_size, bold=True)
+            measure.refresh()
+            widths.append(measure.texture.size[0] + side * 0.09)
+
+        if sum(widths) + 2 * gap <= width - 2 * margin:
+            # What leaves the booth on the right, under the thumb that came for
+            # it; what only shows a code on the left.
+            self.btn_admin_qr.size = (widths[0], button_height)
+            self.btn_admin_qr.pos = (margin, y)
+            x = width - margin
+            for button, button_width in ((self.btn_power, widths[2]), (self.btn_restart, widths[1])):
+                button.size = (button_width, button_height)
+                x -= button_width
+                button.pos = (x, y)
+                x -= gap
+        else:
+            # A panel stood upright: three equal buttons, their words on two
+            # lines where they have to be.
+            button_width = (width - 2 * margin - 2 * gap) / 3.0
+            for index, button in enumerate(self.footer):
+                button.size = (button_width, button_height)
+                button.pos = (margin + index * (button_width + gap), y)
+
+    # --- life of the screen ---------------------------------------------------
+
+    def on_entry(self, kwargs={}):
+        Logger.info('ServiceScreen: on_entry().')
+        self._back = kwargs.get('back')
+        for row in self.rows.values():
+            row.show(health.OFF, t('service.checking'))
+        self._update_clock()
+        self._tick_clock = Clock.schedule_interval(self._update_clock, 1)
+        self._refresh()
+        self._refresh_clock = Clock.schedule_interval(self._refresh, self.REFRESH_SECONDS)
+        self._start_home_timeout()
+        # Drawn ahead, like the welcome screen's codes: built on demand, the
+        # code would come up blank the first time it is asked for.
+        QRCodePopup.preload_steps(self._admin_invitation()[0])
+
+    def _admin_invitation(self):
+        """(steps, title, hint) for the codes that lead a phone to the admin pages."""
+        steps, title, hint = self.app.get_qr_invitation(
+            self.app.get_public_url('/admin'), title_key='service.admin_qr.title')
+        if not self.app.is_admin_enabled():
+            hint = t('service.admin_qr.closed')
+        return steps, title, hint
+
+    def on_exit(self, kwargs={}):
+        Logger.info('ServiceScreen: on_exit().')
+        self._stop_home_timeout()
+        for name in ('_tick_clock', '_refresh_clock'):
+            clock = getattr(self, name)
+            if clock is not None:
+                Clock.unschedule(clock)
+                setattr(self, name, None)
+        self._close_popup()
+
+    def on_touch_down(self, touch):
+        # Someone is here: the walk-away delay starts over, popup or not.
+        if self._home_timeout_clock is not None:
+            self._start_home_timeout()
+        return super(ServiceScreen, self).on_touch_down(touch)
+
+    def _leave(self):
+        self._stop_home_timeout()
+        screen, kwargs = self._back or (ScreenNames.START, {})
+        self.app.transition_to(screen, **kwargs)
+
+    def home_event(self, obj):
+        Logger.info('ServiceScreen: home_event().')
+        self._leave()
+
+    def _home_timeout_event(self, dt):
+        Logger.info('ServiceScreen: nobody here, closing.')
+        self._leave()
+
+    def on_keyboard_action(self):
+        return False
+
+    # --- the rows -------------------------------------------------------------
+
+    def _update_clock(self, *args):
+        self.lbl_clock.text = datetime.now().strftime(f'{self.app.DATE_FORMAT}   %H:%M')
+
+    def _refresh(self, *args):
+        """Ask how the booth is doing, off the UI thread: CUPS and the camera take their time."""
+        if self._refreshing:
+            return
+        self._refreshing = True
+
+        def ask():
+            try:
+                checks = self.app.get_health_report()
+            except Exception as exc:
+                Logger.error('ServiceScreen: could not read the state of the booth: %s', exc)
+                checks = None
+            Clock.schedule_once(lambda dt: self._show_report(checks), 0)
+
+        threading.Thread(target=ask, name='photobooth-health', daemon=True).start()
+
+    def _show_report(self, checks):
+        self._refreshing = False
+        for check in checks or ():
+            row = self.rows.get(check.key)
+            if row is not None:
+                row.show(check.status, word_facts(check.facts))
+
+    # --- popups ---------------------------------------------------------------
+
+    def _open_popup(self, popup):
+        self._close_popup()
+        self.popup = popup
+        self.add_widget(popup)
+
+    def _close_popup(self):
+        popup, self.popup = self.popup, None
+        if popup is not None and popup.parent is not None:
+            self.remove_widget(popup)
+
+    def admin_qr_event(self, obj):
+        Logger.info('ServiceScreen: admin_qr_event().')
+        steps, title, hint = self._admin_invitation()
+        self._open_popup(QRCodePopup(steps, on_dismiss=self._close_popup, title=title, hint=hint))
+
+    def clock_event(self, obj):
+        Logger.info('ServiceScreen: clock_event().')
+        self._open_popup(ClockPopup(datetime.now(), on_set=self._set_clock, on_dismiss=self._close_popup))
+
+    def _set_clock(self, moment):
+        popup = self.popup
+        popup.show_working(t('service.clock.working'))
+
+        def done(result):
+            if result.ok:
+                if self.popup is popup:
+                    self._close_popup()
+                self._update_clock()
+                self._refresh()
+            else:
+                popup.show_error(t(f'service.clock.failed.{result.reason}'))
+
+        self.app.set_system_clock(moment, done)
+
+    def restart_event(self, obj):
+        Logger.info('ServiceScreen: restart_event().')
+        self._open_popup(ChoicePopup(
+            t('service.restart.title'),
+            t('service.restart.message'),
+            [
+                (t('service.restart.cancel'), STEPPER_COLOR, None),
+                (t('service.restart.confirm'), HOME_COLOR, lambda popup: self.app.request_restart()),
+            ],
+            on_dismiss=self._close_popup,
+        ))
+
+    def power_event(self, obj):
+        Logger.info('ServiceScreen: power_event().')
+        self._open_popup(ChoicePopup(
+            t('service.power.title'),
+            t('service.power.message'),
+            [
+                (t('service.power.cancel'), STEPPER_COLOR, None),
+                (t('service.power.reboot'), HOME_COLOR, lambda popup: self._leave_the_machine(popup, 'reboot')),
+                (t('service.power.off'), CANCEL_COLOR, lambda popup: self._leave_the_machine(popup, 'off')),
+            ],
+            on_dismiss=self._close_popup,
+        ))
+
+    def _leave_the_machine(self, popup, how):
+        popup.show_working(t(f'service.power.working_{how}'))
+        # The machine is going down: nothing to walk away from any more, and
+        # the welcome screen must not come back for a few seconds first.
+        self._stop_home_timeout()
+
+        def done(result):
+            if not result.ok:
+                popup.show_error(t(f'service.power.failed.{result.reason}'))
+                if self.popup is popup:
+                    self._start_home_timeout()
+
+        if how == 'reboot':
+            self.app.reboot_machine(done)
+        else:
+            self.app.power_off_machine(done)

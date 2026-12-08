@@ -10,9 +10,10 @@ from kivy.uix.label import Label
 from libs.i18n import t
 from libs.kivywidgets import ResizeLabel, RoundedButton
 from libs.screens.names import ScreenNames
+from libs.screens.service import ServiceDoor
 from libs.screens.theme import (
     CONFIRM_COLOR, HOME_COLOR, ICON_ERROR, ICON_TTF,
-    LARGE_FONT, SMALL_FONT, TIMINGS, wh_bind,
+    LARGE_FONT, SMALL_FONT, STEPPER_COLOR, TIMINGS, wh_bind,
 )
 from libs.screens.base import ColorScreen
 
@@ -32,6 +33,10 @@ class ErrorScreen(ColorScreen):
         self._show_continue = True
         self._show_restart = False
         self._home_timeout_clock = None
+        self._entry_kwargs = {}
+        # Closing the service screen comes back to this error as it was shown:
+        # a booth waiting for an operator is not one to hand back to guests.
+        self.service_door = ServiceDoor(self, back=lambda: (ScreenNames.ERROR, dict(self._entry_kwargs)))
 
         layout = BoxLayout(orientation='vertical', padding=(0, dp(12), 0, dp(24)), spacing=dp(12))
 
@@ -89,6 +94,21 @@ class ErrorScreen(ColorScreen):
         self.btn_restart.bind(on_release=self.on_restart)
         self.actions.add_widget(self.btn_restart)
 
+        # Where the operator finds out what is wrong, when the error is one
+        # only they can do something about.
+        self.btn_service = RoundedButton(
+            text=t('error.service'),
+            size_hint=(1, 1),
+            background_color=STEPPER_COLOR,
+            font_size=SMALL_FONT(),
+            bold=True,
+            halign='center',
+            valign='middle',
+        )
+        wh_bind(self.btn_service, 'font_size', SMALL_FONT)
+        self.btn_service.bind(size=self.btn_service.setter('text_size'))
+        self.btn_service.bind(on_release=self.service_door.open)
+
         self.btn_continue = RoundedButton(
             text=t('error.continue'),
             size_hint=(1, 1),
@@ -109,6 +129,7 @@ class ErrorScreen(ColorScreen):
 
     def on_entry(self, kwargs={}):
         Logger.info('ErrorScreen: on_entry().')
+        self._entry_kwargs = dict(kwargs)
         self.title.text = t('error.title')
         self.icon.text = str(kwargs.get('error', ICON_ERROR))
         self.message.text = str(kwargs.get('message', t('error.generic')))
@@ -121,7 +142,24 @@ class ErrorScreen(ColorScreen):
         self.btn_restart.opacity = 1 if self._show_restart else 0
         self.btn_restart.disabled = not self._show_restart
         self.actions.opacity = 1 if (self._show_continue or self._show_restart) else 0
+        self._sync_service_button()
         self._start_home_timeout()
+
+    def _sync_service_button(self):
+        """Offer the service screen beside RESTART, only on an error that waits for an operator.
+
+        It takes the place the hidden CONTINUE button leaves empty. An error a
+        guest can continue past offers no such door: the booth goes back to its
+        welcome screen, where the operator's own way in is.
+        """
+        wanted = self._show_restart and not self._show_continue
+        shown = self.btn_service.parent is not None
+        if wanted and not shown:
+            self.actions.remove_widget(self.btn_continue)
+            self.actions.add_widget(self.btn_service)
+        elif shown and not wanted:
+            self.actions.remove_widget(self.btn_service)
+            self.actions.add_widget(self.btn_continue)
 
     def _start_home_timeout(self):
         """Take the booth home from an error the next guest need not read.
@@ -149,6 +187,7 @@ class ErrorScreen(ColorScreen):
     def on_exit(self, kwargs={}):
         Logger.info('ErrorScreen: on_exit().')
         self._stop_home_timeout()
+        self.service_door.close()
 
     def on_click(self, obj):
         Logger.info('ErrorScreen: on_click().')

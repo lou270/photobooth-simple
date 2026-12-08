@@ -29,6 +29,7 @@ from libs.screens.theme import (
 )
 from libs.screens.base import BackgroundScreen
 from libs.screens.popups import QRCodePopup
+from libs.screens.service import LongPressCorner, ServiceDoor
 from libs.screens.slideshow import Slideshow
 
 
@@ -348,6 +349,10 @@ class StartScreen(BackgroundScreen):
     |                 |
     +-----------------+
     """
+    # How long a finger stays on the top right corner before the service screen
+    # is offered. Longer than any guest leans on a screen by accident.
+    SERVICE_HOLD_SECONDS = 3
+
     def __init__(self, app, **kwargs):
         Logger.info('StartScreen: __init__().')
         # The event's own photo when the operator uploaded one from the admin.
@@ -459,6 +464,18 @@ class StartScreen(BackgroundScreen):
 
         self.add_widget(overlay_layout)
 
+        # The operator's way to the service screen: a finger held on the corner
+        # where the version shows at power-up. No button, because every guest
+        # would press it. Added over the layout so the hold does not also start
+        # a session; a plain tap there still does, like anywhere else.
+        self.service_door = ServiceDoor(self, on_keypad_closed=self._arm_slideshow)
+        self.service_corner = LongPressCorner(
+            self.SERVICE_HOLD_SECONDS,
+            self.service_door.open,
+            on_tap=lambda: self.on_click(None),
+        )
+        self.add_widget(self.service_corner)
+
         # Added to the screen rather than to the layout, and only while it
         # runs: the queue button is rebuilt into the layout every few seconds,
         # and would otherwise land on top of the photos.
@@ -561,6 +578,10 @@ class StartScreen(BackgroundScreen):
         if not self.overlay_layout.width:
             return
 
+        corner = short_side(0.16)
+        self.service_corner.size = (corner, corner)
+        self.service_corner.pos = (self.overlay_layout.width - corner, self.overlay_layout.height - corner)
+
         inset = short_side(0.028)
         gap = short_side(0.016)
         button = short_side(0.13)
@@ -611,7 +632,7 @@ class StartScreen(BackgroundScreen):
             return
         if self.app.get_current_screen_name() != ScreenNames.START:
             return
-        if self.qr_popup is not None:
+        if self._overlay_is_up():
             # A guest is reading the codes: try again once they have had time.
             self._arm_slideshow()
             return
@@ -623,8 +644,12 @@ class StartScreen(BackgroundScreen):
         # A directory listing, off the UI thread like the queue count.
         threading.Thread(target=list_photos, name='photobooth-slideshow-list', daemon=True).start()
 
+    def _overlay_is_up(self):
+        """The codes, or the service keypad: someone is at the booth, reading or typing."""
+        return self.qr_popup is not None or self.service_door.is_open
+
     def _show_slideshow(self, photos):
-        if self.app.get_current_screen_name() != ScreenNames.START or self.qr_popup is not None:
+        if self.app.get_current_screen_name() != ScreenNames.START or self._overlay_is_up():
             self._arm_slideshow()
             return
         if not photos:
@@ -683,7 +708,8 @@ class StartScreen(BackgroundScreen):
             Clock.unschedule(self._print_clock)
             self._print_clock = None
         self._dismiss_qr_popup()
-        # After the popup, whose dismissal starts the idle count again.
+        self.service_door.close()
+        # After the popups, whose dismissal starts the idle count again.
         self._stop_slideshow(rearm=False)
         self._disarm_slideshow()
         self.touch_hint.stop()

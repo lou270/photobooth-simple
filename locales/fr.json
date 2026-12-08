@@ -80,7 +80,177 @@
     "title": "Erreur",
     "generic": "Une erreur est survenue.",
     "restart": "REDÉMARRER",
-    "continue": "CONTINUER"
+    "continue": "CONTINUER",
+    "service": "SERVICE"
+  },
+  "service": {
+    "title": "Service",
+    "checking": "Vérification…",
+    "rows": {
+      "camera": "Appareil photo",
+      "printer": "Imprimante",
+      "network": "Réseau et QR codes",
+      "storage": "Stockage",
+      "lights": "Lumières",
+      "system": "Système"
+    },
+    "actions": {
+      "set_clock": "Régler l'heure",
+      "admin_qr": "QR code admin",
+      "restart_app": "Redémarrer l'appli",
+      "power": "Éteindre"
+    },
+    "facts": {
+      "unreadable": "état inconnu (voir le journal)",
+      "camera": {
+        "none": "aucun appareil photo",
+        "silent": "ne répond plus : vérifier qu'il est allumé et branché",
+        "model": "{model}",
+        "backend": {
+          "gphoto2": "reflex (gPhoto2)",
+          "picamera2": "caméra Pi",
+          "opencv": "webcam",
+          "unknown": "appareil photo"
+        },
+        "fake": "CAMERA = fake : aucune vraie photo n'est prise",
+        "preview": {
+          "picamera2": "aperçu par la caméra Pi",
+          "opencv": "aperçu par la webcam",
+          "unknown": "aperçu par une seconde caméra"
+        },
+        "dial": "molette sur {mode}",
+        "dial_ignores_both": "molette sur {mode} : vitesse et ouverture ignorées, la mettre sur M",
+        "dial_ignores_shutter": "molette sur {mode} : la vitesse est ignorée",
+        "dial_ignores_aperture": "molette sur {mode} : l'ouverture est ignorée",
+        "battery": "batterie {level}",
+        "battery_low": "batterie faible ({level})"
+      },
+      "printer": {
+        "disabled": "impression désactivée (PRINTER = None)",
+        "missing": {
+          "no_cups": "prise en charge de CUPS non installée (python3-cups)",
+          "unreachable": "CUPS ne répond pas",
+          "no_queue": "aucune file « {name} » dans CUPS",
+          "not_at_start": "la file {name} est apparue après le démarrage : redémarrer l'appli",
+          "unknown": "imprimante {name} introuvable"
+        },
+        "problem": {
+          "paper": "plus de papier",
+          "ribbon": "ruban épuisé",
+          "jam": "papier coincé",
+          "cover": "imprimante ouverte",
+          "stopped": "file arrêtée",
+          "unavailable": "imprimante injoignable : éteinte ou débranchée ?",
+          "paused": "file mise en pause à la main (cupsenable la relance)"
+        },
+        "ready": "prête ({name})",
+        "queued_one": "1 feuille en attente",
+        "queued_many": "{count} feuilles en attente",
+        "prints": "tirages : {count}",
+        "prints_of": "tirages : {count} sur {max}",
+        "quota_reached": "quota de tirages atteint ({count} sur {max})",
+        "supply": "consommable à {percent} %",
+        "supply_low": "consommable bientôt épuisé ({percent} %)"
+      },
+      "network": {
+        "address": "{address}",
+        "address_cable": "{address} par câble",
+        "address_wifi": "{address} en WiFi",
+        "address_fixed": "{address} (fixée par REMOTE_URL)",
+        "no_address": "aucun réseau : les QR codes ne mènent nulle part",
+        "only_hotspot": "les QR codes pointent vers le hotspot debug : vérifier le câble vers le routeur des invités",
+        "hotspot": "hotspot debug actif",
+        "web_ok": "pages web en ligne",
+        "web_down": "le serveur web ne tourne pas",
+        "web_local_only": "pages web accessibles depuis la borne seulement (WEB_HOST)"
+      },
+      "storage": {
+        "free": "{free} Go libres",
+        "low": "plus que {free} Go libres",
+        "full": "stockage plein ({free} Go libres) : plus de nouvelle session",
+        "unreadable": "espace disque illisible",
+        "sessions_none": "aucune session",
+        "sessions_one": "1 session",
+        "sessions_many": "{count} sessions",
+        "usb_present": "clé USB branchée",
+        "usb_absent": "pas de clé USB"
+      },
+      "lights": {
+        "disabled": "anneau et chevrons désactivés",
+        "ring": "anneau de {pixels} LED",
+        "ring_missing": {
+          "no_spidev": "anneau : spidev n'est pas installé",
+          "no_spi_device": "anneau : pas de bus SPI (activer SPI, puis redémarrer)",
+          "unknown": "anneau : ne répond pas (voir le journal)"
+        },
+        "chevrons_serial": "chevrons par RP2040",
+        "chevrons_gpio": "chevrons par GPIO",
+        "chevrons_missing": {
+          "no_pyserial": "chevrons : pyserial n'est pas installé",
+          "no_port": "chevrons : pas de {port} (dtoverlay=uart3, puis redémarrer)",
+          "no_gpiozero": "chevrons : gpiozero n'est pas installé",
+          "unknown": "chevrons : ne répondent pas (voir le journal)"
+        },
+        "chevrons_silent": "chevrons : le RP2040 sur {port} ne répond plus"
+      },
+      "system": {
+        "version": "version {version}",
+        "clock_synchronized": "horloge synchronisée",
+        "clock_set_by_hand": "horloge réglée à la main",
+        "clock_unchecked": "horloge non synchronisée : vérifier la date et l'heure",
+        "temperature": "{degrees} °C",
+        "hot": "surchauffe ({degrees} °C)",
+        "under_voltage": "alimentation trop faible : le Pi est en sous-tension",
+        "under_voltage_earlier": "l'alimentation a faibli depuis le démarrage",
+        "power_ok": "alimentation OK"
+      }
+    },
+    "pin": {
+      "title": "Code de service",
+      "wrong": "Code incorrect",
+      "locked": "Trop d'essais. Réessayez dans {minutes} min.",
+      "invalid": "SERVICE_PIN doit comporter 4 à 8 chiffres. Corrigez-le depuis les pages d'administration."
+    },
+    "clock": {
+      "title": "Date et heure",
+      "day": "Jour",
+      "month": "Mois",
+      "year": "Année",
+      "hour": "Heure",
+      "minute": "Minute",
+      "cancel": "Annuler",
+      "set": "Régler l'heure",
+      "working": "Réglage de l'heure…",
+      "failed": {
+        "unavailable": "Cette machine n'a pas d'horloge que la borne puisse régler.",
+        "denied": "La borne n'a pas le droit de régler l'heure. Relancez ./install.sh.",
+        "failed": "L'heure n'a pas pu être réglée. Voir le journal."
+      }
+    },
+    "restart": {
+      "title": "Redémarrer l'application ?",
+      "message": "La borne revient à l'écran d'accueil en quelques secondes.",
+      "cancel": "Annuler",
+      "confirm": "Redémarrer"
+    },
+    "power": {
+      "title": "Éteindre la borne ?",
+      "message": "Attendez que l'écran s'éteigne avant de la débrancher.",
+      "cancel": "Annuler",
+      "reboot": "Redémarrer",
+      "off": "Éteindre",
+      "working_off": "Extinction…",
+      "working_reboot": "Redémarrage…",
+      "failed": {
+        "unavailable": "Cette machine ne peut pas être éteinte depuis la borne.",
+        "denied": "La borne n'a pas le droit d'éteindre la machine. Relancez ./install.sh.",
+        "failed": "La machine n'a pas obéi. Voir le journal."
+      }
+    },
+    "admin_qr": {
+      "title": "PAGES D'ADMINISTRATION",
+      "closed": "Administration fermée : définissez d'abord ADMIN_PASSWORD."
+    }
   },
   "remote_gallery": {
     "title": "PHOTOS DES TÉLÉPHONES",
@@ -323,7 +493,8 @@
         "automatic": "automatique",
         "printing_disabled": "aucune (impression désactivée)",
         "open_network": "Réseau ouvert",
-        "unknown": "inconnu"
+        "unknown": "inconnu",
+        "no_code": "aucun (pas de code demandé)"
       },
       "units": {
         "seconds": "s",
@@ -345,7 +516,8 @@
         "not_a_number": "« {label} » doit être un nombre.",
         "at_least": "« {label} » doit valoir au moins {min}.",
         "at_most": "« {label} » doit valoir au plus {max}.",
-        "not_a_color": "« {label} » doit être une couleur écrite #rrggbb."
+        "not_a_color": "« {label} » doit être une couleur écrite #rrggbb.",
+        "not_a_pin": "« {label} » doit comporter 4 à 8 chiffres."
       },
       "choices": {
         "camera": {
@@ -571,6 +743,10 @@
           "ADMIN_PASSWORD": {
             "label": "Mot de passe administrateur",
             "help": "Protège ces pages. Au moins 10 caractères, et pas un mot de passe courant (admin, 1234…), sinon l'administration reste fermée. Laisser vide garde le mot de passe actuel ; écrire None ferme l'administration."
+          },
+          "SERVICE_PIN": {
+            "label": "Code de l'écran de service",
+            "help": "Demandé sur la borne avant d'ouvrir son écran de service, qu'on atteint en gardant le doigt trois secondes sur le coin en haut à droite de l'accueil. Cet écran montre l'état de la borne, règle l'heure, redémarre ou éteint la machine. 4 à 8 chiffres ; laisser vide pour ne demander aucun code."
           }
         },
         "Lights": {
@@ -753,6 +929,10 @@
           "QR_CODES_IDLE_SECONDS": {
             "label": "Fermeture des QR codes",
             "help": "Les QR codes de l'écran d'accueil se ferment seuls après ce délai. Assez long pour scanner deux codes et rejoindre le WiFi. Minimum 10 secondes."
+          },
+          "SERVICE_IDLE_SECONDS": {
+            "label": "Retour à l'accueil : écran de service",
+            "help": "L'écran de service se ferme seul quand personne ne le touche pendant ce temps : un opérateur appelé ailleurs ne le laisse pas aux invités. Minimum 20 secondes."
           },
           "PRINT_SCREEN_MIN_SECONDS": {
             "label": "Durée minimum de l'écran d'impression",

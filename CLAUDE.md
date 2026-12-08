@@ -26,7 +26,8 @@ README.md (« Project layout »). Code, commentaires et commits sont en anglais.
 START → SELECT_FORMAT (sauté s'il n'y a qu'un template) → COUNTDOWN →
 CONFIRM_CAPTURE (→ COUNTDOWN pour la photo suivante ou à refaire) →
 PROCESSING → REVIEW → PRINTING → START. À côté : ERROR, COPYING (export USB),
-REMOTE_GALLERY (photo d'un téléphone → PROCESSING).
+REMOTE_GALLERY (photo d'un téléphone → PROCESSING), SERVICE (écran de
+l'opérateur : état de la borne, horloge, redémarrage, extinction).
 - Noms dans `names.py` (`ScreenNames`), construction dans `manager.py`
   (`ScreenMgr`). Échap ramène à l'accueil ; Entrée et Espace appellent
   `on_keyboard_action()` de l'écran courant.
@@ -36,6 +37,11 @@ REMOTE_GALLERY (photo d'un téléphone → PROCESSING).
   `HomeTimeoutMixin` (retour à l'accueil, anneau sur le bouton maison).
 - Widgets partagés dans `libs/kivywidgets.py`. Les marges se mesurent avec
   `short_side()`.
+- Écran de service (`service.py`) : on y entre par `ServiceDoor`, depuis un
+  appui long sur le coin haut droit de l'accueil (`LongPressCorner`) ou le
+  bouton SERVICE d'une erreur qui attend un opérateur, après le code
+  `SERVICE_PIN` s'il y en a un. Ses fenêtres (`PinPopup`, `ClockPopup`,
+  `ChoicePopup`) sont dans `popups.py`, sur la base `CardPopup`.
 
 ### Threads
 - Kivy ne se touche que depuis le thread principal. Ailleurs :
@@ -49,6 +55,10 @@ REMOTE_GALLERY (photo d'un téléphone → PROCESSING).
 - Serveur web, export USB et rechargement des templates ont leurs propres threads,
   tout comme la surveillance de la file CUPS (`_watch_printer`), qui relance une
   file que le pilote a mise en pause (plus de papier, capot ouvert).
+- L'écran de service interroge `app.get_health_report()` dans un thread toutes
+  les 5 s (CUPS et la caméra sont lents), et les commandes système
+  (`app.set_system_clock`, `power_off_machine`, `reboot_machine`) rappellent
+  l'écran sur le thread principal.
 
 ### Où vit quoi
 - Caméras : contrat dans `libs/hardware/camera.py`, backends Picamera2,
@@ -60,6 +70,15 @@ REMOTE_GALLERY (photo d'un téléphone → PROCESSING).
   ou absentes, elles ne font rien.
 - Fichiers : `SessionStorage` (`libs/core/storage.py`) écrit dans `DCIM/tmp`
   pendant la session, puis déplace tout dans `DCIM/save/<AAAAMMJJ_HHMMSS>/`.
+- État de la borne : `libs/health.py`, sans Kivy. Ses `check_*` reçoivent des
+  valeurs simples (ce que `describe()` renvoie pour une caméra ou une file
+  CUPS) et rendent des faits, clés de traduction sous `service.facts.*`.
+  Ses sondes servent aussi à `tools/doctor.py`. Ajouter un fait : la clé dans
+  `health.py`, ses mots dans les deux locales, `test/test_health.py` vérifie
+  qu'il n'en manque pas.
+- Hôte : `libs/system_control.py` règle l'horloge (`timedatectl`), éteint et
+  redémarre (`systemctl`), autorisé par la règle polkit qu'écrit `install.sh`
+  (`setup/templates/49-photobooth-service.rules.tmpl`).
 - Templates : JSON dans `templates/`, validés par `libs/template_schema.py`,
   assemblés par `TemplateCollage` (`libs/template_collage.py`). La page et la
   découpe viennent du PPD de l'imprimante (`libs/print_sizes.py`).

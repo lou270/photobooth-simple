@@ -80,7 +80,177 @@
     "title": "Error",
     "generic": "An error occurred.",
     "restart": "RESTART",
-    "continue": "CONTINUE"
+    "continue": "CONTINUE",
+    "service": "SERVICE"
+  },
+  "service": {
+    "title": "Service",
+    "checking": "Checking…",
+    "rows": {
+      "camera": "Camera",
+      "printer": "Printer",
+      "network": "Network and QR codes",
+      "storage": "Storage",
+      "lights": "Lights",
+      "system": "System"
+    },
+    "actions": {
+      "set_clock": "Set the clock",
+      "admin_qr": "Admin QR code",
+      "restart_app": "Restart the app",
+      "power": "Switch off"
+    },
+    "facts": {
+      "unreadable": "state unknown (see the log)",
+      "camera": {
+        "none": "no camera",
+        "silent": "not answering: check that it is switched on and plugged in",
+        "model": "{model}",
+        "backend": {
+          "gphoto2": "DSLR (gPhoto2)",
+          "picamera2": "Pi camera",
+          "opencv": "webcam",
+          "unknown": "camera"
+        },
+        "fake": "CAMERA = fake: no real photo is taken",
+        "preview": {
+          "picamera2": "preview on the Pi camera",
+          "opencv": "preview on the webcam",
+          "unknown": "preview on a second camera"
+        },
+        "dial": "dial on {mode}",
+        "dial_ignores_both": "dial on {mode}: shutter speed and aperture are ignored, set it to M",
+        "dial_ignores_shutter": "dial on {mode}: the shutter speed is ignored",
+        "dial_ignores_aperture": "dial on {mode}: the aperture is ignored",
+        "battery": "battery {level}",
+        "battery_low": "battery low ({level})"
+      },
+      "printer": {
+        "disabled": "printing is switched off (PRINTER = None)",
+        "missing": {
+          "no_cups": "CUPS support is not installed (python3-cups)",
+          "unreachable": "CUPS does not answer",
+          "no_queue": "CUPS has no queue called {name}",
+          "not_at_start": "the queue {name} appeared after the booth started: restart the app",
+          "unknown": "printer {name} not found"
+        },
+        "problem": {
+          "paper": "out of paper",
+          "ribbon": "ribbon used up",
+          "jam": "paper jam",
+          "cover": "printer open",
+          "stopped": "queue stopped",
+          "unavailable": "printer out of reach: switched off or unplugged?",
+          "paused": "queue paused by hand (cupsenable starts it again)"
+        },
+        "ready": "ready ({name})",
+        "queued_one": "1 sheet waiting",
+        "queued_many": "{count} sheets waiting",
+        "prints": "prints: {count}",
+        "prints_of": "prints: {count} of {max}",
+        "quota_reached": "print limit reached ({count} of {max})",
+        "supply": "supplies at {percent}%",
+        "supply_low": "supplies nearly used up ({percent}%)"
+      },
+      "network": {
+        "address": "{address}",
+        "address_cable": "{address} by cable",
+        "address_wifi": "{address} over WiFi",
+        "address_fixed": "{address} (set by REMOTE_URL)",
+        "no_address": "no network: the QR codes lead nowhere",
+        "only_hotspot": "the QR codes point at the debug hotspot: check the cable to the guests' router",
+        "hotspot": "debug hotspot up",
+        "web_ok": "web pages up",
+        "web_down": "the web server is not running",
+        "web_local_only": "web pages reachable from the booth only (WEB_HOST)"
+      },
+      "storage": {
+        "free": "{free} GB free",
+        "low": "only {free} GB free",
+        "full": "storage full ({free} GB free): no new session can start",
+        "unreadable": "disk usage cannot be read",
+        "sessions_none": "no session yet",
+        "sessions_one": "1 session",
+        "sessions_many": "{count} sessions",
+        "usb_present": "USB drive plugged in",
+        "usb_absent": "no USB drive"
+      },
+      "lights": {
+        "disabled": "ring light and chevrons are switched off",
+        "ring": "ring of {pixels} LEDs",
+        "ring_missing": {
+          "no_spidev": "ring light: spidev is not installed",
+          "no_spi_device": "ring light: no SPI bus (enable SPI, then reboot)",
+          "unknown": "ring light not answering (see the log)"
+        },
+        "chevrons_serial": "chevrons through the RP2040",
+        "chevrons_gpio": "chevrons on GPIO",
+        "chevrons_missing": {
+          "no_pyserial": "chevrons: pyserial is not installed",
+          "no_port": "chevrons: no {port} (dtoverlay=uart3, then reboot)",
+          "no_gpiozero": "chevrons: gpiozero is not installed",
+          "unknown": "chevrons not answering (see the log)"
+        },
+        "chevrons_silent": "chevrons: the RP2040 on {port} stopped answering"
+      },
+      "system": {
+        "version": "version {version}",
+        "clock_synchronized": "clock set from the network",
+        "clock_set_by_hand": "clock set by hand",
+        "clock_unchecked": "clock not synchronised: check the date and time",
+        "temperature": "{degrees} °C",
+        "hot": "running hot ({degrees} °C)",
+        "under_voltage": "power supply too weak: the Pi is under voltage",
+        "under_voltage_earlier": "the power supply sagged since start-up",
+        "power_ok": "power supply fine"
+      }
+    },
+    "pin": {
+      "title": "Service code",
+      "wrong": "Wrong code",
+      "locked": "Too many tries. Try again in {minutes} min.",
+      "invalid": "SERVICE_PIN must be 4 to 8 digits. Fix it from the admin pages."
+    },
+    "clock": {
+      "title": "Date and time",
+      "day": "Day",
+      "month": "Month",
+      "year": "Year",
+      "hour": "Hour",
+      "minute": "Minute",
+      "cancel": "Cancel",
+      "set": "Set the clock",
+      "working": "Setting the clock…",
+      "failed": {
+        "unavailable": "This machine has no clock the booth can set.",
+        "denied": "The booth is not allowed to set the clock. Run ./install.sh again.",
+        "failed": "The clock could not be set. See the log."
+      }
+    },
+    "restart": {
+      "title": "Restart the application?",
+      "message": "The booth comes back to the welcome screen in a few seconds.",
+      "cancel": "Cancel",
+      "confirm": "Restart"
+    },
+    "power": {
+      "title": "Switch off the booth?",
+      "message": "Wait for the screen to go dark before unplugging it.",
+      "cancel": "Cancel",
+      "reboot": "Reboot",
+      "off": "Switch off",
+      "working_off": "Switching off…",
+      "working_reboot": "Rebooting…",
+      "failed": {
+        "unavailable": "This machine cannot be switched off from the booth.",
+        "denied": "The booth is not allowed to switch the machine off. Run ./install.sh again.",
+        "failed": "The machine did not obey. See the log."
+      }
+    },
+    "admin_qr": {
+      "title": "ADMIN PAGES",
+      "closed": "Admin pages are closed: set ADMIN_PASSWORD first."
+    }
   },
   "remote_gallery": {
     "title": "PHOTOS FROM PHONES",
@@ -323,7 +493,8 @@
         "automatic": "automatic",
         "printing_disabled": "none (printing disabled)",
         "open_network": "Open network",
-        "unknown": "unknown"
+        "unknown": "unknown",
+        "no_code": "none (no code asked)"
       },
       "units": {
         "seconds": "s",
@@ -345,7 +516,8 @@
         "not_a_number": "{label} must be a number.",
         "at_least": "{label} must be at least {min}.",
         "at_most": "{label} must be at most {max}.",
-        "not_a_color": "{label} must be a colour written as #rrggbb."
+        "not_a_color": "{label} must be a colour written as #rrggbb.",
+        "not_a_pin": "{label} must be 4 to 8 digits."
       },
       "choices": {
         "camera": {
@@ -571,6 +743,10 @@
           "ADMIN_PASSWORD": {
             "label": "Admin password",
             "help": "Protects these pages. At least 10 characters and not a common password (admin, 1234...), otherwise the admin area stays closed. Leaving it blank keeps the current one; typing None closes the admin area."
+          },
+          "SERVICE_PIN": {
+            "label": "Service screen code",
+            "help": "Asked on the booth before its service screen opens, which is reached by holding a finger for three seconds on the top right corner of the welcome screen. That screen shows the state of the booth, sets the clock, and restarts or switches off the machine. 4 to 8 digits; leave empty to ask for no code."
           }
         },
         "Lights": {
@@ -753,6 +929,10 @@
           "QR_CODES_IDLE_SECONDS": {
             "label": "QR codes close after",
             "help": "The QR codes on the welcome screen close on their own after this delay. Long enough to scan two codes and join the WiFi. At least 10 seconds."
+          },
+          "SERVICE_IDLE_SECONDS": {
+            "label": "Back to welcome: service screen",
+            "help": "The service screen closes on its own when nobody touches it for this long, so an operator called away does not leave it to the guests. At least 20 seconds."
           },
           "PRINT_SCREEN_MIN_SECONDS": {
             "label": "Shortest printing screen",

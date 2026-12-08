@@ -166,3 +166,76 @@ def test_canon_accepts_an_aperture_written_either_way(configured, expected):
     camera._set_parameters({'APERTURE': configured})
 
     assert config.widgets['/main/capturesettings/aperture'].value == expected
+
+
+# --- what the service screen is told ------------------------------------------
+
+def described(mode='Manual', capture=None, liveview=None, **widgets):
+    import threading
+
+    config = canon_config(mode, **{
+        '/main/status/cameramodel': FakeWidget('Canon EOS 1100D'),
+        '/main/status/batterylevel': FakeWidget('75%'),
+        **widgets,
+    })
+    camera = camera_for(config)
+    camera._camera_lock = threading.Lock()
+    camera.dslr_capture_params = capture or {}
+    camera.dslr_liveview_params = liveview or {}
+    return camera
+
+
+def test_the_body_says_what_it_is_and_how_it_is_set():
+    info = described('Manual', capture={'SHUTTERSPEED': '1/125', 'APERTURE': '8'}).describe()
+
+    assert info == {
+        'backend': 'gphoto2', 'responding': True, 'model': 'Canon EOS 1100D', 'battery': '75%',
+        'mode': 'Manual', 'ignored_settings': (),
+    }
+
+
+@pytest.mark.parametrize('mode, ignored', [
+    ('P', ('SHUTTERSPEED', 'APERTURE')),
+    ('AV', ('SHUTTERSPEED',)),
+    ('TV', ('APERTURE',)),
+])
+def test_the_settings_the_dial_will_not_take_are_named(mode, ignored):
+    """_set_parameters skips them with a line in the log nobody reads at an event."""
+    info = described(mode, capture={'SHUTTERSPEED': '1/125', 'APERTURE': '8'}).describe()
+
+    assert info['ignored_settings'] == ignored
+
+
+def test_a_setting_left_to_the_camera_is_not_one_it_ignores():
+    assert described('P', capture={'ISO': '400'}).describe()['ignored_settings'] == ()
+
+
+def test_a_setting_asked_for_the_preview_only_counts_too():
+    assert described('P', liveview={'SHUTTERSPEED': '1/30'}).describe()['ignored_settings'] == ('SHUTTERSPEED',)
+
+
+def test_a_body_that_does_not_report_its_battery_says_nothing_about_it():
+    camera = described()
+    del camera._instance._config.widgets['/main/status/batterylevel']
+
+    assert camera.describe()['battery'] is None
+
+
+def test_a_body_that_stopped_answering_is_said_to_be_silent():
+    camera = described()
+
+    def lost():
+        raise RuntimeError('Could not find the requested device')
+
+    camera._instance.get_config = lost
+
+    assert camera.describe() == {'backend': 'gphoto2', 'responding': False}
+
+
+def test_a_camera_busy_with_a_photo_is_not_waited_for():
+    """A capture holds the camera for seconds; the service screen repeats what it knew."""
+    camera = described()
+    camera.DESCRIBE_LOCK_SECONDS = 0.01
+    camera._camera_lock.acquire()
+
+    assert camera.describe() == {'backend': 'gphoto2', 'responding': True}

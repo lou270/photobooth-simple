@@ -82,6 +82,7 @@ one answer is safe.
 | DSLR | - | `libgphoto2` and its tools, and disables the gvfs claim on the camera |
 | Printer | - | CUPS, then the printer chosen from those found, as the queue `photobooth` |
 | LED ring | firmware config | Enables SPI, installs `python3-spidev` |
+| Service screen | systemd, polkit | Lets the booth's user set the clock, switch off and reboot from the booth's own screen |
 | Autostart | systemd | `photobooth.service`: the booth alone on the screen from the console, in `cage`; the desktop is no longer started; USB drives mounted for the photo dump |
 | Boot splash | firmware config or GRUB | Plymouth theme from the welcome picture, quiet kernel, same picture as wallpaper |
 | Debug hotspot | NetworkManager, WiFi | The WiFi becomes a password-protected network for the operator's laptop; the booth is `10.42.0.1` on it |
@@ -165,6 +166,38 @@ is generated and printed once. It is stored only in `config.ini` - write it
 down. To choose your own, set it before running the installer, or edit
 `config.ini` afterwards; it must be at least 10 characters and not a well-known
 value.
+
+### The service screen
+
+The booth's own [service screen](README.md#service-screen) sets the clock,
+switches the machine off and reboots it. The booth runs as an ordinary user
+with no keyboard to type a password on, so the installer writes a polkit rule,
+`/etc/polkit-1/rules.d/49-photobooth-service.rules`, that allows the user who
+ran the installer exactly those actions: setting the time and holding the time
+synchronisation (`org.freedesktop.timedate1.set-time`, `set-ntp`), powering
+off and rebooting (`org.freedesktop.login1.power-off`, `reboot`, and the
+variants asked for while someone else is logged in). It needs polkit's `.rules`
+files, as Raspberry Pi OS and Debian have them from Bookworm on.
+
+Without the rule the service screen still opens and reports on the booth; the
+three buttons then say the booth is not allowed. `./setup/doctor.sh` says
+whether the user may. To take the rights back, delete the file.
+
+A clock set by hand holds through restarts of the application, saving the
+settings from the admin page included. The host's time synchronisation
+(`systemd-timesyncd`) has to be stopped while the clock is set, and when it
+starts it puts the clock back to the time it saved as it stopped, whenever the
+clock reads earlier than that. So the booth gives it back at once after a clock
+set forwards - the usual case, a Pi that kept no clock while unplugged - and
+after a clock set backwards only once the clock has passed its old reading: an
+hour later for a clock that was an hour ahead. Until then it stays stopped,
+through restarts and reboots, and the booth does not follow network time.
+
+With internet, the time service sets the clock from the network as soon as it
+runs again: a clock set by hand is for a booth that has none.
+
+The code asked before the screen opens is `SERVICE_PIN` in `config.ini`, 4 to 8
+digits; the installer does not set one.
 
 ### The guest network
 
@@ -348,9 +381,15 @@ chevrons off after a minute.
 It reports on the Python environment and imports, `config.ini` and the admin
 password, which camera backends are actually available, whether CUPS knows the
 printer named in the configuration, the SPI device, gpiozero for the chevrons, free disk space, the systemd
-units (and any left from the old access point), whether the web server answers,
+units (and any left from the old access point), whether the service screen may
+set the clock and switch the machine off, whether the web server answers,
 the address the QR codes will carry, and whether the debug hotspot is up. Exit
 code is 1 if anything required is missing.
+
+Once the booth runs, its [service screen](README.md#service-screen) says the
+same about the printer and the lights, from the same checks (`libs/health.py`),
+and adds what only a running booth knows: the camera's battery and mode dial,
+what stopped the print queue, the address the codes carry right now.
 
 What counts as required comes from `config.ini`: a booth with `PRINTER = None`
 is not missing a printer, and one with `RINGLED = False` is not missing an LED
@@ -399,6 +438,23 @@ it. A booth connected twice (ethernet and WiFi) may pick the wrong interface:
 set `REMOTE_URL` to the right address. On a network without internet, Android
 may quietly move the phone back onto mobile data - the capture page tells
 guests how to stay connected.
+
+**The service screen does not open.** It is a three-second hold on the top
+right corner of the welcome screen, not a tap. A keypad that answers "SERVICE_PIN
+must be 4 to 8 digits" means the code in `config.ini` is not one a keypad can
+type: the screen stays closed until it is corrected, from the admin page or over
+SSH. Five wrong codes lock the keypad for five minutes; restarting the booth
+clears the count.
+
+**The service screen says the booth is not allowed** to set the clock or switch
+off. The polkit rule is missing: run `./install.sh` again, then
+`./setup/doctor.sh` to check. "This machine has no clock the booth can set"
+means `timedatectl` itself is missing, as on a development machine.
+
+**The date on the prints is wrong.** The booth has no internet and the Pi kept
+no clock while unplugged: set it from the service screen. The row "System"
+stays amber until the clock is either synchronised or set by hand since
+power-up.
 
 **The debug hotspot does not show up.** `./setup/doctor.sh` says whether it
 runs. `sudo nmcli connection up photobooth-debug` starts it and says why when it

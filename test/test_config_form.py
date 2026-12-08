@@ -210,6 +210,19 @@ def test_a_background_colour_that_is_not_one_is_refused():
         coerce_value(spec('Event', 'BACKGROUND_COLOR'), 'blue', '#26495c')
 
 
+def test_a_service_code_is_written_as_typed_and_emptied_becomes_none():
+    assert coerce_value(spec('Global', 'SERVICE_PIN'), ' 0482 ', 'None') == '0482'
+    assert coerce_value(spec('Global', 'SERVICE_PIN'), '', '0482') == 'None'
+    assert coerce_value(spec('Global', 'SERVICE_PIN'), 'None', '0482') == 'None'
+
+
+@pytest.mark.parametrize('typed', ['123', 'secret', '12 34', '123456789'])
+def test_a_service_code_the_keypad_cannot_type_is_refused(typed):
+    """Saved, it would close the service screen until someone edited the file."""
+    with pytest.raises(ValueError, match='4 to 8 digits'):
+        coerce_value(spec('Global', 'SERVICE_PIN'), typed, 'None')
+
+
 # --- what the form shows ---------------------------------------------------
 
 def test_the_admin_password_is_never_sent_back_to_the_browser():
@@ -431,6 +444,7 @@ GETTERS = {
     ('Global', 'WINDOW_HEIGHT'): 'get_window_size',
     ('Global', 'ROTATION'): 'get_window_rotation',
     ('Global', 'SHARE'): 'get_share',
+    ('Global', 'SERVICE_PIN'): 'get_service_pin',
     ('Lights', 'RINGLED'): 'get_ringled',
     ('Lights', 'RINGLED_PIXELS'): 'get_ringled_pixels',
     ('Lights', 'CHEVRONS'): 'get_chevrons',

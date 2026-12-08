@@ -171,6 +171,11 @@ class SerialRows:
             self._duties = tuple(duties)
             self._send(self._line('L', self._duties))
 
+    @property
+    def failing(self):
+        """True while the last write did not go through: an RP2040 unplugged since the booth started."""
+        return self._failing
+
     def close(self):
         """Off for good: an ambient level of 0, so the firmware stays dark."""
         self._stop.set()
@@ -205,6 +210,10 @@ class Chevrons:
 
     def off(self):
         pass
+
+    def is_failing(self):
+        """True when the hardware stopped answering after the booth started."""
+        return False
 
     def close(self):
         """Off, and the hardware released: the booth is shutting down."""
@@ -265,6 +274,11 @@ class PwmChevrons(Chevrons):
     def close(self):
         self.off()
         self._rows.close()
+
+    def is_failing(self):
+        # Only the serial link can tell: a GPIO pin is driven whether or not
+        # anything is wired to it.
+        return bool(getattr(self._rows, 'failing', False))
 
     def show_countdown(self, remaining):
         """Light the rows for the number on screen.

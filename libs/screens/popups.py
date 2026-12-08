@@ -1,26 +1,34 @@
-"""Overlays shown on top of a screen: the sharing QR code, and the question
-asked before something is thrown away."""
+"""Overlays shown on top of a screen: the sharing QR code, the question asked
+before something is thrown away, and what the service screen asks its
+operator - a code, a date and time, a choice."""
 
+import calendar
 import io
+import math
 import threading
 import time
+from datetime import datetime
 
 from kivy.clock import Clock
 from kivy.core.window import Window
-from kivy.graphics import Color, Rectangle
+from kivy.graphics import Color, Ellipse, Rectangle, RoundedRectangle
 from kivy.logger import Logger
 from kivy.uix.anchorlayout import AnchorLayout
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.floatlayout import FloatLayout
+from kivy.uix.gridlayout import GridLayout
 from kivy.uix.image import Image
 from kivy.uix.label import Label
+from kivy.uix.widget import Widget
 from kivy.core.image import Image as CoreImage
 
 from libs.i18n import t
-from libs.kivywidgets import make_icon_button, ResizeLabel, short_side
+from libs.kivywidgets import (
+    icon_button_label, make_icon_button, ResizeLabel, RoundedButton, short_side, window_size_registry,
+)
 from libs.screens.theme import (
-    CANCEL_COLOR, CONFIRM_COLOR, ICON_CANCEL, ICON_CONFIRM, ICON_DELETE, ICON_TTF,
-    SMALL_FONT, wh_bind,
+    CANCEL_COLOR, CONFIRM_COLOR, HOME_COLOR, ICON_CANCEL, ICON_CONFIRM, ICON_DELETE, ICON_ERASE,
+    ICON_MINUS, ICON_PLUS, ICON_TTF, SMALL_FONT, STEPPER_COLOR, wh_bind,
 )
 
 
@@ -451,3 +459,479 @@ class ConfirmPopup(FloatLayout):
 
     def _confirm(self, obj):
         self._answer(obj, True)
+
+
+# --- what the service screen asks ---------------------------------------------
+
+# The lettering on a white card.
+CARD_TEXT_COLOR = (0.1, 0.1, 0.1, 1)
+CARD_HINT_COLOR = (0.42, 0.42, 0.42, 1)
+CARD_ERROR_COLOR = (0.66, 0.16, 0.13, 1)
+
+
+def card_font():
+    return short_side(0.034)
+
+
+def card_title_font():
+    return short_side(0.048)
+
+
+def make_text_button(text, color, on_release, font=SMALL_FONT):
+    """A rounded button that says what it does, for actions an icon cannot name."""
+    button = RoundedButton(
+        text=text,
+        background_color=color,
+        font_size=font(),
+        bold=True,
+        halign='center',
+        valign='middle',
+    )
+    wh_bind(button, 'font_size', font)
+    button.bind(size=button.setter('text_size'))
+    button.bind(on_release=on_release)
+    return button
+
+
+def card_label(text='', font=card_font, color=CARD_TEXT_COLOR, bold=False, **kwargs):
+    """Text on a card, wrapped to the width it is given."""
+    label = Label(text=text, font_size=font(), color=color, bold=bold,
+                  halign='center', valign='middle', **kwargs)
+    wh_bind(label, 'font_size', font)
+    label.bind(size=label.setter('text_size'))
+    return label
+
+
+class CardPopup(FloatLayout):
+    """A white card over the darkened screen, taking every touch while it is up.
+
+    The card is measured against the short side, like everything else, and
+    never wider or taller than the window: the same card fits a panel lying
+    flat and one stood upright.
+
+    `auto_dismiss_seconds` closes it on its own, for the screen that never
+    leaves by itself: see QRCodePopup, whose reasons are the same.
+    """
+
+    # Fractions of the short side.
+    CARD_SIZE = (1.0, 0.7)
+
+    def __init__(self, on_dismiss=None, auto_dismiss_seconds=0, **kwargs):
+        super(CardPopup, self).__init__(**kwargs)
+        self.on_dismiss = on_dismiss
+        self._closed = False
+        self._auto_dismiss_seconds = auto_dismiss_seconds
+        self._auto_dismiss_clock = None
+
+        with self.canvas.before:
+            Color(0, 0, 0, 0.8)
+            self._veil = Rectangle(pos=self.pos, size=self.size)
+        self.bind(pos=self._update_veil, size=self._update_veil)
+
+        self.card = BoxLayout(
+            orientation='vertical',
+            size_hint=(None, None),
+            pos_hint={'center_x': 0.5, 'center_y': 0.5},
+            padding=short_side(0.035),
+            spacing=short_side(0.018),
+        )
+        with self.card.canvas.before:
+            Color(1, 1, 1, 1)
+            self._plate = RoundedRectangle(pos=self.card.pos, size=self.card.size, radius=[short_side(0.022)])
+        self.card.bind(pos=self._update_plate, size=self._update_plate)
+        self._size_card()
+        window_size_registry.add(self, lambda popup: popup._size_card())
+        self.add_widget(self.card)
+        self._arm_auto_dismiss()
+
+    def _size_card(self):
+        width, height = self.CARD_SIZE
+        self.card.size = (min(short_side(width), Window.width * 0.94),
+                          min(short_side(height), Window.height * 0.94))
+
+    def _update_veil(self, *args):
+        self._veil.pos = self.pos
+        self._veil.size = self.size
+
+    def _update_plate(self, *args):
+        self._plate.pos = self.card.pos
+        self._plate.size = self.card.size
+
+    # --- closing --------------------------------------------------------------
+
+    def close(self, *args):
+        """Ask whoever put the popup up to take it down, once."""
+        if self._closed:
+            return
+        self._closed = True
+        self._cancel_auto_dismiss()
+        if self.on_dismiss:
+            Clock.schedule_once(lambda dt: self.on_dismiss(), 0)
+
+    def _arm_auto_dismiss(self):
+        if not self._auto_dismiss_seconds:
+            return
+        self._cancel_auto_dismiss()
+        self._auto_dismiss_clock = Clock.schedule_once(self._auto_dismiss_event, self._auto_dismiss_seconds)
+
+    def _cancel_auto_dismiss(self):
+        if self._auto_dismiss_clock is not None:
+            Clock.unschedule(self._auto_dismiss_clock)
+            self._auto_dismiss_clock = None
+
+    def _auto_dismiss_event(self, dt):
+        self._auto_dismiss_clock = None
+        if self.parent is not None:
+            self.close()
+
+    # --- touches --------------------------------------------------------------
+
+    def on_touch_down(self, touch):
+        """Nothing under the card sees a touch: see QRCodePopup.on_touch_down."""
+        self._arm_auto_dismiss()
+        super(CardPopup, self).on_touch_down(touch)
+        return True
+
+    def on_touch_move(self, touch):
+        super(CardPopup, self).on_touch_move(touch)
+        return True
+
+    def on_touch_up(self, touch):
+        super(CardPopup, self).on_touch_up(touch)
+        return True
+
+
+class ChoicePopup(CardPopup):
+    """A question, and the answers as buttons that say what they do.
+
+    ConfirmPopup asks with a tick and a cross, which is enough for "delete this
+    photo?". Switching the booth off, starting it again or leaving it alone are
+    three answers, and none of them is a tick.
+
+    `choices` is [(text, colour, on_choose)], drawn left to right; an answer
+    whose on_choose is None only closes the question. An answer that takes time
+    calls show_working(), then show_error() if it did not go through.
+    """
+
+    CARD_SIZE = (1.15, 0.6)
+
+    def __init__(self, title, message, choices, **kwargs):
+        super(ChoicePopup, self).__init__(**kwargs)
+
+        self.card.add_widget(card_label(title, font=card_title_font, bold=True, size_hint=(1, 0.22)))
+        self.message = card_label(message, color=CARD_HINT_COLOR, size_hint=(1, 0.3))
+        self.card.add_widget(self.message)
+        self.status = card_label('', size_hint=(1, 0.2))
+        self.card.add_widget(self.status)
+
+        self.buttons = []
+        row = BoxLayout(orientation='horizontal', size_hint=(1, 0.28), spacing=short_side(0.025))
+        for text, color, on_choose in choices:
+            button = make_text_button(text, color, lambda obj, on_choose=on_choose: self._choose(on_choose))
+            self.buttons.append(button)
+            row.add_widget(button)
+        self.card.add_widget(row)
+
+    def _choose(self, on_choose):
+        if on_choose is None:
+            self.close()
+        else:
+            on_choose(self)
+
+    def show_working(self, text):
+        """Say what is being done, and take no further answer meanwhile."""
+        self.status.color = CARD_TEXT_COLOR
+        self.status.text = text
+        for button in self.buttons:
+            button.disabled = True
+
+    def show_error(self, text):
+        self.status.color = CARD_ERROR_COLOR
+        self.status.text = text
+        for button in self.buttons:
+            button.disabled = False
+
+
+class PinDots(Widget):
+    """One dot per digit typed, and nothing to say how many are expected."""
+
+    def __init__(self, slots, **kwargs):
+        super(PinDots, self).__init__(**kwargs)
+        self.slots = slots
+        self.filled = 0
+        self.bind(pos=self._draw, size=self._draw)
+
+    def set_filled(self, count):
+        self.filled = count
+        self._draw()
+
+    def _draw(self, *args):
+        self.canvas.clear()
+        dot = min(self.height * 0.5, short_side(0.03))
+        step = dot * 2.1
+        left = self.x + (self.width - (self.slots - 1) * step - dot) / 2.0
+        bottom = self.y + (self.height - dot) / 2.0
+        with self.canvas:
+            for index in range(self.slots):
+                Color(*(CARD_TEXT_COLOR if index < self.filled else (0, 0, 0, 0.12)))
+                Ellipse(pos=(left + index * step, bottom), size=(dot, dot))
+
+
+class PinPopup(CardPopup):
+    """The keypad asked before the service screen opens.
+
+    A keypad because the booth has no keyboard, and digits only for the same
+    reason. `check(digits)` is the application's: it returns (accepted, seconds
+    to wait), and is where wrong tries are counted, so closing the keypad and
+    opening it again does not give them back.
+
+    `usable` is False when config.ini holds a code no keypad can type: the
+    keypad then says so rather than refuse every code without a reason.
+    """
+
+    CARD_SIZE = (0.62, 0.94)
+    MAX_DIGITS = 8
+    KEY_SIZE = 0.115
+
+    def __init__(self, check, on_accepted, usable=True, **kwargs):
+        super(PinPopup, self).__init__(**kwargs)
+        self._check = check
+        self._on_accepted = on_accepted
+        self._usable = usable
+        self._digits = ''
+        self.card.spacing = short_side(0.01)
+
+        self.card.add_widget(card_label(t('service.pin.title'), font=card_title_font, bold=True,
+                                        size_hint=(1, None), height=short_side(0.07)))
+        self.dots = PinDots(self.MAX_DIGITS, size_hint=(1, None), height=short_side(0.05))
+        self.card.add_widget(self.dots)
+        self.message = card_label('', font=lambda: short_side(0.028), color=CARD_ERROR_COLOR,
+                                  size_hint=(1, None), height=short_side(0.075))
+        self.card.add_widget(self.message)
+
+        self.keys = GridLayout(cols=3, size_hint=(None, None), spacing=short_side(0.016))
+        self.keys.bind(minimum_size=self.keys.setter('size'))
+        for digit in '123456789':
+            self.keys.add_widget(self._key(digit, STEPPER_COLOR, lambda obj, digit=digit: self._press(digit)))
+        self.keys.add_widget(self._key(ICON_ERASE, HOME_COLOR, self._erase, icon=True))
+        self.keys.add_widget(self._key('0', STEPPER_COLOR, lambda obj: self._press('0')))
+        self.keys.add_widget(self._key(ICON_CONFIRM, CONFIRM_COLOR, self._submit, icon=True))
+
+        keypad = AnchorLayout(anchor_x='center', anchor_y='center')
+        keypad.add_widget(self.keys)
+        self.card.add_widget(keypad)
+
+        close_row = AnchorLayout(anchor_x='center', anchor_y='center', size_hint=(1, None), height=short_side(0.085))
+        close_row.add_widget(make_icon_button(
+            ICON_CANCEL,
+            size=0.075,
+            font=ICON_TTF,
+            font_size_fraction=0.04,
+            bgcolor=CANCEL_COLOR,
+            on_release=self.close,
+        ))
+        self.card.add_widget(close_row)
+
+        if not usable:
+            self.message.text = t('service.pin.invalid')
+
+    def _key(self, text, color, on_release, icon=False):
+        return make_icon_button(
+            text,
+            size=self.KEY_SIZE,
+            font=ICON_TTF if icon else 'Roboto',
+            font_size_fraction=0.055,
+            bgcolor=color,
+            on_release=on_release,
+        )
+
+    def _press(self, digit):
+        if not self._usable or len(self._digits) >= self.MAX_DIGITS:
+            return
+        self._digits += digit
+        self.message.text = ''
+        self.dots.set_filled(len(self._digits))
+
+    def _erase(self, obj=None):
+        if not self._usable:
+            return
+        self._digits = self._digits[:-1]
+        self.dots.set_filled(len(self._digits))
+
+    def _submit(self, obj=None):
+        if not self._usable or not self._digits:
+            return
+        accepted, wait = self._check(self._digits)
+        self._digits = ''
+        self.dots.set_filled(0)
+        if accepted:
+            self._cancel_auto_dismiss()
+            self._on_accepted()
+        elif wait:
+            self.message.text = t('service.pin.locked', minutes=max(1, math.ceil(wait / 60.0)))
+        else:
+            self.message.text = t('service.pin.wrong')
+
+
+class ClockPopup(CardPopup):
+    """The date and the time, each part between a plus and a minus.
+
+    Five numbers and ten buttons, because there is no keyboard to type a date
+    on. A button held keeps stepping: fifty-nine taps to reach the right minute
+    is how a clock stays wrong.
+
+    `on_set(moment)` is given the datetime chosen, seconds at zero. Setting the
+    host's clock takes a moment and can be refused: the caller answers with
+    show_working(), then closes the popup or calls show_error().
+    """
+
+    CARD_SIZE = (1.3, 0.86)
+    FIELDS = ('day', 'month', 'year', 'hour', 'minute')
+    YEARS = (2024, 2099)
+    # A hold starts repeating after the first delay, then at the second pace.
+    REPEAT_DELAY_SECONDS = 0.45
+    REPEAT_INTERVAL_SECONDS = 0.09
+    STEP_SIZE = 0.095
+
+    def __init__(self, moment, on_set, **kwargs):
+        super(ClockPopup, self).__init__(**kwargs)
+        self._on_set = on_set
+        self._repeat_clock = None
+        self.values = {
+            'day': moment.day, 'month': moment.month, 'year': min(self.YEARS[1], max(self.YEARS[0], moment.year)),
+            'hour': moment.hour, 'minute': moment.minute,
+        }
+        self.value_labels = {}
+        self.step_buttons = []
+
+        self.card.add_widget(card_label(t('service.clock.title'), font=card_title_font, bold=True,
+                                        size_hint=(1, None), height=short_side(0.07)))
+
+        wheels = BoxLayout(orientation='horizontal', spacing=short_side(0.012))
+        for field in self.FIELDS:
+            if field == 'hour':
+                # Air between the date and the time: five numbers in a row
+                # read as one long one.
+                wheels.add_widget(Widget(size_hint=(0.25, 1)))
+            wheel = self._wheel(field)
+            # Four digits where the others have two.
+            wheel.size_hint_x = 1.45 if field == 'year' else 1
+            wheels.add_widget(wheel)
+        self.card.add_widget(wheels)
+
+        self.status = card_label('', font=lambda: short_side(0.028), size_hint=(1, None), height=short_side(0.07))
+        self.card.add_widget(self.status)
+
+        actions = BoxLayout(orientation='horizontal', size_hint=(1, None), height=short_side(0.1),
+                            spacing=short_side(0.025))
+        self.btn_cancel = make_text_button(t('service.clock.cancel'), STEPPER_COLOR, self.close)
+        self.btn_set = make_text_button(t('service.clock.set'), CONFIRM_COLOR, self._set)
+        actions.add_widget(self.btn_cancel)
+        actions.add_widget(self.btn_set)
+        self.card.add_widget(actions)
+        self._show_values()
+
+    def _wheel(self, field):
+        wheel = BoxLayout(orientation='vertical', spacing=short_side(0.008))
+        wheel.add_widget(card_label(t(f'service.clock.{field}'), font=lambda: short_side(0.026),
+                                    color=CARD_HINT_COLOR, size_hint=(1, 0.16)))
+        wheel.add_widget(self._step_button(field, +1, ICON_PLUS))
+        # A plain label, not card_label: a number is never broken over two
+        # lines, however narrow the card gets on a panel stood upright.
+        value = Label(text='', font_size=short_side(0.075), bold=True, color=CARD_TEXT_COLOR, size_hint=(1, 0.3))
+        wh_bind(value, 'font_size', lambda: short_side(0.075))
+        self.value_labels[field] = value
+        wheel.add_widget(value)
+        wheel.add_widget(self._step_button(field, -1, ICON_MINUS))
+        return wheel
+
+    def _step_button(self, field, step, icon):
+        button = make_icon_button(
+            icon,
+            size=self.STEP_SIZE,
+            pos_hint={'center_x': 0.5, 'center_y': 0.5},
+            font=ICON_TTF,
+            font_size_fraction=0.045,
+            bgcolor=STEPPER_COLOR,
+            on_release=self._stop_repeat,
+        )
+        # On the press, not the release: a held button has to start somewhere.
+        icon_button_label(button).bind(on_press=lambda obj: self._start_repeat(field, step))
+        self.step_buttons.append(button)
+        holder = AnchorLayout(anchor_x='center', anchor_y='center', size_hint=(1, 0.27))
+        holder.add_widget(button)
+        return holder
+
+    # --- stepping -------------------------------------------------------------
+
+    def _start_repeat(self, field, step):
+        self._stop_repeat()
+        self.step(field, step)
+
+        def repeat(dt):
+            self.step(field, step)
+
+        def begin(dt):
+            self._repeat_clock = Clock.schedule_interval(repeat, self.REPEAT_INTERVAL_SECONDS)
+
+        self._repeat_clock = Clock.schedule_once(begin, self.REPEAT_DELAY_SECONDS)
+
+    def _stop_repeat(self, *args):
+        if self._repeat_clock is not None:
+            Clock.unschedule(self._repeat_clock)
+            self._repeat_clock = None
+
+    def step(self, field, step):
+        """Move one part by one, going round at its ends; the year stops at them."""
+        values = self.values
+        if field == 'year':
+            values['year'] = min(self.YEARS[1], max(self.YEARS[0], values['year'] + step))
+        elif field == 'month':
+            values['month'] = (values['month'] - 1 + step) % 12 + 1
+        elif field == 'day':
+            values['day'] = (values['day'] - 1 + step) % self._days_in_month() + 1
+        elif field == 'hour':
+            values['hour'] = (values['hour'] + step) % 24
+        else:
+            values['minute'] = (values['minute'] + step) % 60
+        # The 31st does not follow into a month of thirty days.
+        values['day'] = min(values['day'], self._days_in_month())
+        self.status.text = ''
+        self._show_values()
+
+    def _days_in_month(self):
+        return calendar.monthrange(self.values['year'], self.values['month'])[1]
+
+    def _show_values(self):
+        for field, label in self.value_labels.items():
+            label.text = str(self.values[field]) if field == 'year' else f'{self.values[field]:02d}'
+
+    def chosen(self):
+        values = self.values
+        return datetime(values['year'], values['month'], values['day'], values['hour'], values['minute'])
+
+    # --- setting --------------------------------------------------------------
+
+    def _set(self, obj=None):
+        self._on_set(self.chosen())
+
+    def close(self, *args):
+        self._stop_repeat()
+        super(ClockPopup, self).close()
+
+    def _set_enabled(self, enabled):
+        for button in (self.btn_cancel, self.btn_set):
+            button.disabled = not enabled
+        for button in self.step_buttons:
+            icon_button_label(button).disabled = not enabled
+
+    def show_working(self, text):
+        self._stop_repeat()
+        self.status.color = CARD_TEXT_COLOR
+        self.status.text = text
+        self._set_enabled(False)
+
+    def show_error(self, text):
+        self.status.color = CARD_ERROR_COLOR
+        self.status.text = text
+        self._set_enabled(True)

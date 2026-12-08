@@ -64,6 +64,21 @@ else
     warn "systemd" "absent; nothing starts on boot"
 fi
 
+# What the service screen needs to set the clock, switch the machine off and
+# reboot it (install.sh writes the polkit rule). Asked of polkit itself rather
+# than by looking for the file, which this user may not be allowed to see. A
+# warning at worst: the booth takes photos without it.
+if command -v pkcheck > /dev/null 2>&1; then
+    if pkcheck --action-id org.freedesktop.timedate1.set-time --process $$ > /dev/null 2>&1 \
+            && pkcheck --action-id org.freedesktop.login1.power-off --process $$ > /dev/null 2>&1; then
+        ok "Service screen rights" "may set the clock, switch off and reboot"
+    else
+        warn "Service screen rights" "this user may not set the clock or switch the machine off; run ./install.sh"
+    fi
+else
+    skip "Service screen rights" "polkit not installed; the service screen only reports"
+fi
+
 # ---------------------------------------------------------------------------
 echo ""
 echo "Application"

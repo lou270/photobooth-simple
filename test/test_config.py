@@ -551,3 +551,56 @@ def test_a_readable_file_comes_back_without_an_error(tmp_path, monkeypatch):
     config, error = config_module.load_config()
     assert error is None
     assert config.get_language() == 'fr'
+
+
+# --- the code of the service screen -----------------------------------------
+
+@pytest.mark.parametrize('written', ['None', 'none', ''])
+def test_no_service_code_is_asked_unless_one_is_set(tmp_path, monkeypatch, written):
+    config = write_config(tmp_path, monkeypatch, f"""
+        [Global]
+        SERVICE_PIN = {written}
+    """)
+    assert config.get_service_pin() is None
+
+
+def test_a_booth_configured_before_the_code_existed_asks_for_none(tmp_path, monkeypatch):
+    config = write_config(tmp_path, monkeypatch, """
+        [Global]
+        LANGUAGE = fr
+    """)
+    assert config.get_service_pin() is None
+
+
+def test_a_service_code_is_read_as_written(tmp_path, monkeypatch):
+    config = write_config(tmp_path, monkeypatch, """
+        [Global]
+        SERVICE_PIN = 0482
+    """)
+    assert config.get_service_pin() == '0482', 'a code is not a number: its leading zero is part of it'
+
+
+def test_a_code_no_keypad_can_type_is_not_read_as_no_code(tmp_path, monkeypatch):
+    """Read as "no code", a mistyped one would open the service screen to every guest."""
+    config = write_config(tmp_path, monkeypatch, """
+        [Global]
+        SERVICE_PIN = secret
+    """)
+    assert config.get_service_pin() == 'secret'
+    assert not config_module.is_valid_service_pin(config.get_service_pin())
+
+
+@pytest.mark.parametrize('pin, valid', [
+    ('4821', True), ('00000000', True),
+    ('123', False), ('123456789', False), ('12 34', False), ('12a4', False), ('', False), (None, False),
+])
+def test_a_service_code_is_four_to_eight_digits(pin, valid):
+    assert config_module.is_valid_service_pin(pin) is valid
+
+
+def test_the_service_screen_closes_itself_no_sooner_than_its_floor(tmp_path, monkeypatch):
+    config = write_config(tmp_path, monkeypatch, """
+        [Timing]
+        SERVICE_IDLE_SECONDS = 1
+    """)
+    assert config.get_timings()['service_home'] == config_module.TIMING_OPTIONS['service_home'][1]
