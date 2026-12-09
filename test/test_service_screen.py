@@ -29,7 +29,8 @@ from libs.health import Check, Fact
 from libs.i18n import t
 from libs.login_throttle import LoginThrottle
 from libs.screens import ErrorScreen, ScreenNames, ServiceScreen, StartScreen
-from libs.screens.popups import ChoicePopup, ClockPopup, PinPopup
+from libs.problem_log import Entry
+from libs.screens.popups import CARD_ERROR_COLOR, ChoicePopup, ClockPopup, LogPopup, PinPopup, PhotoTestPopup
 from libs.screens.service import LongPressCorner, ServiceDoor, word_facts
 from libs.system_control import DENIED, Result
 from libs.timings import TIMINGS
@@ -56,9 +57,16 @@ def wait_for(predicate, seconds=3.0):
 
 REPORT = [
     Check('camera', health.OK, (Fact('camera.model', {'model': 'Canon EOS 1100D'}),
-                                Fact('camera.dial', {'mode': 'Manual'}))),
-    Check('printer', health.FAIL, (Fact('printer.problem.paper', {}), Fact('printer.queued_many', {'count': 2}))),
-    Check('system', health.WARN, (Fact('system.clock_unchecked', {}), Fact('system.version', {'version': '1.2'}))),
+                                Fact('camera.dial', {'mode': 'Manual'})), ('test_photo', 'reconnect')),
+    Check('printer', health.FAIL, (Fact('printer.problem.paper', {}), Fact('printer.queued_many', {'count': 2})),
+          ('retry_printer', 'clear_queue')),
+    Check('storage', health.OK, (Fact('storage.free', {'free': '41'}),)),
+    Check('system', health.WARN, (Fact('system.clock_unchecked', {}), Fact('system.version', {'version': '1.2'})),
+          ('set_clock',)),
+]
+# The printer once refilled: idle, nothing waiting.
+REPORT_READY = [
+    Check('printer', health.OK, (Fact('printer.ready', {'name': 'photobooth'}),), ('test_page',)),
 ]
 
 
@@ -76,6 +84,54 @@ class Booth:
         self.asked = []
         self.answer = Result(True, None, '')
         self.codes = []
+        # What each of the rows' actions answers, and whether it waits to.
+        self.outcomes = {}
+        self.hold = False
+        self.held = []
+        self.problems = []
+        self.photo = None
+        self.devices = SimpleNamespace(get_preview_fps=lambda: 30, get_preview_frame_id=lambda: 0,
+                                       get_preview=lambda aspect_ratio=None: None)
+
+    def _act(self, what, on_done, default):
+        self.asked.append(what)
+        answer = lambda: on_done(*self.outcomes.get(what, default))
+        if self.hold:
+            self.held.append(answer)
+        else:
+            answer()
+
+    def release(self):
+        held, self.held = self.held, []
+        for answer in held:
+            answer()
+
+    def reconnect_camera(self, on_done):
+        self._act('reconnect', on_done, (True, True))
+
+    def retry_printer(self, on_done):
+        self._act('retry_printer', on_done, (True, None))
+
+    def clear_print_queue(self, on_done):
+        self._act('clear_queue', on_done, (True, (2, 0)))
+
+    def print_test_page(self, on_done):
+        self._act('test_page', on_done, (True, 41))
+
+    def test_lights(self, on_done):
+        self._act('test_lights', on_done, (True, None))
+
+    def get_recent_problems(self, limit=40):
+        return self.problems[:limit]
+
+    def wake_camera_preview(self):
+        self.asked.append('wake')
+
+    def get_format_aspect_ratio(self, format_idx, shot_idx=0):
+        return 1.5
+
+    def take_test_photo(self, on_done):
+        self._act('test_photo', on_done, (self.photo,))
 
     def get_health_report(self):
         if isinstance(self.report, Exception):
@@ -196,8 +252,327 @@ def test_rows_and_buttons_stay_on_the_screen_and_off_each_other(width, height):
     for button in screen.footer:
         assert 0 <= button.x and button.right <= width
         assert button.top < rows[-1].y
-    left, middle, right = sorted(screen.footer, key=lambda button: button.x)
-    assert left.right < middle.x and middle.right < right.x
+    in_order = sorted(screen.footer, key=lambda button: button.x)
+    assert in_order == list(screen.footer), 'what leaves the booth stays on the right'
+    for left, right in zip(in_order, in_order[1:]):
+        assert left.right < right.x
+
+
+# --- what each row can do ------------------------------------------------------
+
+def row_buttons(screen, key):
+    return [button.text for button in screen.rows[key].buttons]
+
+
+def test_a_row_carries_the_buttons_its_state_calls_for(shown):
+    assert row_buttons(shown, 'camera') == [t('service.actions.test_photo'), t('service.actions.reconnect')]
+    assert row_buttons(shown, 'printer') == [t('service.actions.retry_printer'), t('service.actions.clear_queue')]
+    assert row_buttons(shown, 'system') == [t('service.actions.set_clock')]
+    assert row_buttons(shown, 'storage') == []
+
+
+def test_the_buttons_follow_the_state():
+    """A refilled printer no longer needs trying again: it can prove itself instead."""
+    screen = service()
+    screen._show_report(REPORT)
+    stuck = list(screen.rows['printer'].buttons)
+
+    screen._show_report(REPORT_READY)
+
+    assert row_buttons(screen, 'printer') == [t('service.actions.test_page')]
+    assert all(button.parent is None for button in stuck)
+
+
+def test_a_row_being_checked_keeps_the_buttons_it_had(shown):
+    """Coming back to the screen must not make them blink."""
+    shown.rows['camera'].show(health.OFF, t('service.checking'))
+
+    assert len(shown.rows['camera'].buttons) == 2
+
+
+@pytest.mark.parametrize('width, height', [(1024, 600), (600, 1024), (1920, 1080)])
+def test_the_buttons_sit_in_their_row_and_leave_the_words_their_room(width, height):
+    screen = service(width=width, height=height)
+    screen._show_report(REPORT)
+
+    for key in ('camera', 'printer', 'system'):
+        row = screen.rows[key]
+        buttons = row.buttons
+        assert buttons
+        for button in buttons:
+            assert row.x < button.x and button.right < row.right
+            assert row.y < button.y and button.top < row.top
+        for left, right in zip(buttons, buttons[1:]):
+            assert left.right < right.x
+        assert row.detail.right <= buttons[0].x
+        assert row.detail.width > row.width * 0.3, 'what is wrong stays readable beside its remedies'
+
+
+def test_an_action_says_it_is_under_way_and_takes_no_second_press(shown):
+    shown.app.hold = True
+    row = shown.rows['printer']
+
+    shown.retry_printer_event(None)
+
+    assert row.detail.text == t('service.notes.retrying')
+    assert all(button.disabled for button in row.buttons)
+    assert shown.app.asked == ['retry_printer']
+
+
+def test_an_action_says_how_it_went_then_lets_the_row_speak_again(shown, monkeypatch):
+    monkeypatch.setattr(ServiceScreen, 'NOTE_SECONDS', 0.05)
+    row = shown.rows['printer']
+    state = row.detail.text
+
+    shown.retry_printer_event(None)
+
+    assert row.detail.text == t('service.notes.retried')
+    assert not any(button.disabled for button in row.buttons)
+    assert wait_for(lambda: row.detail.text == state)
+
+
+def test_an_action_that_failed_says_so_in_the_colour_of_a_problem(shown):
+    shown.app.outcomes['retry_printer'] = (False, None)
+    row = shown.rows['printer']
+
+    shown.retry_printer_event(None)
+
+    assert row.detail.text == t('service.notes.retry_failed')
+    assert row.detail.color == row.icon.color, 'the row is failing, and so did the remedy'
+
+
+def test_the_state_goes_on_being_read_under_a_note(shown):
+    """The note says how the action went; the icon keeps saying how the printer is."""
+    shown.app.hold = True
+    shown.retry_printer_event(None)
+
+    shown._show_report(REPORT_READY)
+
+    row = shown.rows['printer']
+    assert row.status == health.OK
+    assert row.detail.text == t('service.notes.retrying')
+
+
+def test_emptying_the_queue_is_asked_twice(shown):
+    shown.clear_queue_event(None)
+    popup = shown.popup
+    assert isinstance(popup, ChoicePopup)
+    assert shown.app.asked == []
+
+    popup.buttons[-1].dispatch('on_release')
+
+    assert shown.app.asked == ['clear_queue']
+    assert shown.popup is None
+    assert shown.rows['printer'].detail.text == t('service.notes.cleared_many', count=2)
+
+
+def test_cancelling_leaves_the_queue_alone(shown):
+    shown.clear_queue_event(None)
+
+    shown.popup.buttons[0].dispatch('on_release')
+    Clock.tick()
+
+    assert shown.app.asked == [] and shown.popup is None
+
+
+@pytest.mark.parametrize('counts, note', [
+    ((1, 0), 'service.notes.cleared_one'),
+    ((0, 0), 'service.notes.cleared_many'),
+    ((1, 2), 'service.notes.clear_refused'),
+])
+def test_emptying_the_queue_says_what_was_cancelled(shown, counts, note):
+    shown.app.outcomes['clear_queue'] = (True, counts)
+    shown.clear_queue_event(None)
+
+    shown.popup.buttons[-1].dispatch('on_release')
+
+    count = counts[1] if counts[1] else counts[0]
+    assert shown.rows['printer'].detail.text == t(note, count=count)
+
+
+def test_a_test_page_costs_a_sheet_and_is_asked_first(shown):
+    shown.test_page_event(None)
+    assert shown.app.asked == []
+
+    shown.popup.buttons[-1].dispatch('on_release')
+
+    assert shown.app.asked == ['test_page']
+    assert shown.rows['printer'].detail.text == t('service.notes.test_page_sent')
+
+
+def test_the_lights_are_played_from_their_row(shown):
+    shown.test_lights_event(None)
+
+    assert shown.app.asked == ['test_lights']
+    assert shown.rows['lights'].detail.text == t('service.notes.lights_tested')
+
+
+@pytest.mark.parametrize('answer, note', [
+    ((True, True), 'service.notes.reconnected'),
+    ((True, False), 'service.notes.reconnect_restarts'),
+    ((False, None), 'service.notes.reconnect_failed'),
+])
+def test_reconnecting_the_camera_says_what_became_of_it(shown, answer, note):
+    shown.app.outcomes['reconnect'] = answer
+
+    shown.reconnect_event(None)
+
+    assert shown.rows['camera'].detail.text == t(note)
+
+
+def test_the_guests_code_leads_to_the_gallery(shown, monkeypatch):
+    built = {}
+    monkeypatch.setattr('libs.screens.service.QRCodePopup',
+                        lambda steps, **kwargs: built.update(steps=steps, **kwargs) or ChoicePopup('', '', []))
+
+    shown.guest_qr_event(None)
+
+    assert built['steps'] == [('http://192.168.8.20/', '')]
+
+
+def test_leaving_forgets_the_notes_and_frees_the_buttons(shown):
+    shown.app.hold = True
+    shown.retry_printer_event(None)
+
+    shown.on_exit()
+    shown.on_entry({})
+
+    row = shown.rows['printer']
+    assert row.detail.text == t('service.checking')
+    assert not any(button.disabled for button in row.buttons)
+    assert shown._note_clocks == {}
+
+
+# --- the log -------------------------------------------------------------------
+
+def test_the_log_shows_what_went_wrong_latest_first_with_its_time(shown):
+    at = datetime(2026, 12, 8, 21, 42, 7).timestamp()
+    shown.app.problems = [
+        Entry(at, 'ERROR', 'ProcessRunner: shot failed: [-7] I/O problem'),
+        Entry(at - 60, 'WARNING', 'CupsPrinter: queue stuck'),
+    ]
+
+    shown.log_event(None)
+
+    popup = shown.popup
+    assert isinstance(popup, LogPopup)
+    first, second = popup.lines
+    assert '21:42:07' in first.text and 'shot failed' in first.text
+    assert '21:41:07' in second.text
+    assert tuple(first.color) == CARD_ERROR_COLOR and tuple(second.color) != CARD_ERROR_COLOR
+
+
+def test_a_logged_line_cannot_pass_for_markup(shown):
+    shown.app.problems = [Entry(0, 'WARNING', 'Config: [b]not bold[/b] & [color=ff0000]not red')]
+
+    shown.log_event(None)
+
+    assert '[b]' not in shown.popup.lines[0].text
+
+
+def test_a_booth_with_nothing_to_report_says_so(shown):
+    shown.log_event(None)
+
+    assert shown.popup.lines == []
+
+
+# --- the test photo ------------------------------------------------------------
+
+@pytest.fixture
+def photo_popup(shown, tmp_path):
+    path = tmp_path / 'test_photo.jpg'
+    import cv2
+    import numpy as np
+    cv2.imwrite(str(path), np.full((40, 60, 3), 128, dtype=np.uint8))
+    shown.app.photo = str(path)
+    shown.test_photo_event(None)
+    return shown.popup
+
+
+def test_the_test_photo_opens_on_the_live_image(shown, photo_popup):
+    assert isinstance(photo_popup, PhotoTestPopup)
+    assert photo_popup.state == 'preview'
+    assert photo_popup.camera.parent is photo_popup.stage
+    assert 'wake' in shown.app.asked, 'a DSLR asleep takes a second or two to show anything'
+
+
+def test_the_photo_taken_replaces_the_live_image(shown, photo_popup):
+    photo_popup._shoot_or_resume()
+
+    assert shown.app.asked[-1] == 'test_photo'
+    assert photo_popup.state == 'photo'
+    assert photo_popup.photo.parent is photo_popup.stage and photo_popup.camera.parent is None
+    assert photo_popup.photo.source == shown.app.photo
+    assert photo_popup.btn_shoot.text == t('service.test_photo.again')
+
+
+def test_the_same_button_goes_back_to_the_live_image(photo_popup):
+    photo_popup._shoot_or_resume()
+
+    photo_popup._shoot_or_resume()
+
+    assert photo_popup.state == 'preview'
+    assert photo_popup.camera.parent is photo_popup.stage
+
+
+def test_nothing_is_pressed_while_the_camera_takes_the_photo(shown, photo_popup):
+    shown.app.hold = True
+
+    photo_popup._shoot_or_resume()
+    photo_popup._shoot_or_resume()
+    photo_popup.close()
+    Clock.tick()
+
+    assert shown.app.asked.count('test_photo') == 1
+    assert photo_popup.btn_shoot.disabled and photo_popup.btn_close.disabled
+    assert shown.popup is photo_popup, 'closing waits for the camera'
+    shown.app.release()
+    assert photo_popup.state == 'photo' and not photo_popup.btn_close.disabled
+
+
+def test_a_photo_that_could_not_be_taken_says_so_and_offers_another_try(shown, photo_popup):
+    shown.app.photo = None
+
+    photo_popup._shoot_or_resume()
+
+    assert photo_popup.state == 'failed'
+    assert photo_popup.status.text == t('service.test_photo.failed')
+    photo_popup._shoot_or_resume()
+    assert photo_popup.state == 'preview'
+
+
+def test_leaving_the_screen_stops_the_live_image(shown, photo_popup):
+    """The walk-away delay takes the screen down without anyone closing the popup."""
+    shown.on_exit()
+
+    assert photo_popup.camera._stop is True
+    assert shown.popup is None
+
+
+def test_a_photo_that_arrives_after_the_screen_left_is_dropped(shown, photo_popup):
+    shown.app.hold = True
+    photo_popup._shoot_or_resume()
+    shown.on_exit()
+
+    shown.app.release()
+
+    assert photo_popup.state == 'shooting', 'nothing is drawn on a popup that is gone'
+
+
+@pytest.mark.parametrize('width, height', [(1024, 600), (600, 1024)])
+def test_the_test_photo_keeps_its_words_and_buttons_on_the_screen(width, height):
+    screen = service(width=width, height=height)
+    popup = PhotoTestPopup(screen.app)
+    popup.size = (width, height)
+    popup._layout()
+
+    for button in (popup.btn_close, popup.btn_shoot):
+        assert 0 < button.x and button.right < width
+        assert 0 < button.y and button.top < popup.stage.y
+    assert popup.btn_close.right < popup.btn_shoot.x
+    assert popup.status.width > width * 0.4
+    assert popup.stage.top == height
+    popup.release()
 
 
 # --- leaving -------------------------------------------------------------------

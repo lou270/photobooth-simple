@@ -125,3 +125,7 @@ class FakeCamera(Camera):
 
     def close(self):
         self._instance = None
+        # Released: the contract's answer. Left out, it read as a camera that
+        # would not let go, and rebuilding the devices - after a failed shot,
+        # or from the service screen - restarted the application instead.
+        return True

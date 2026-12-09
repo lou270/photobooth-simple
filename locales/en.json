@@ -98,7 +98,15 @@
       "set_clock": "Set the clock",
       "admin_qr": "Admin QR code",
       "restart_app": "Restart the app",
-      "power": "Switch off"
+      "power": "Switch off",
+      "test_photo": "Test photo",
+      "reconnect": "Reconnect",
+      "retry_printer": "Try again",
+      "clear_queue": "Empty the queue",
+      "test_page": "Test page",
+      "guest_qr": "Guest QR code",
+      "test_lights": "Test",
+      "log": "Log"
     },
     "facts": {
       "unreadable": "state unknown (see the log)",
@@ -250,6 +258,53 @@
     "admin_qr": {
       "title": "ADMIN PAGES",
       "closed": "Admin pages are closed: set ADMIN_PASSWORD first."
+    },
+    "notes": {
+      "reconnecting": "Reconnecting the camera…",
+      "reconnected": "Camera reconnected",
+      "reconnect_failed": "The camera could not be reconnected: see the log",
+      "reconnect_restarts": "The camera would not let go: the application is restarting",
+      "retrying": "Starting the queue again…",
+      "retried": "Queue started again: a sheet that was waiting comes out if the printer is ready",
+      "retry_failed": "The queue could not be started again: see the log",
+      "clearing": "Emptying the queue…",
+      "cleared_one": "1 sheet cancelled",
+      "cleared_many": "{count} sheets cancelled",
+      "clear_refused": "{count} sheet(s) could not be cancelled: see the log",
+      "clear_failed": "The queue could not be emptied: see the log",
+      "sending_test_page": "Preparing the test page…",
+      "test_page_sent": "Test page sent to the printer",
+      "test_page_failed": "The test page could not be printed: see the log",
+      "testing_lights": "Countdown, then flash…",
+      "lights_tested": "Test over",
+      "lights_failed": "The lights could not be tested: see the log"
+    },
+    "clear_queue": {
+      "title": "Empty the print queue?",
+      "message": "The sheets still waiting are cancelled and will never be printed.",
+      "cancel": "Cancel",
+      "confirm": "Empty the queue"
+    },
+    "test_page": {
+      "title": "Print a test page?",
+      "message": "One sheet of the first format, with sample photos. It is not counted in the prints.",
+      "cancel": "Cancel",
+      "confirm": "Print"
+    },
+    "log": {
+      "title": "Log",
+      "empty": "Nothing to report since the booth started.",
+      "close": "Close",
+      "subtitle": "Warnings and errors since the booth started, latest first"
+    },
+    "test_photo": {
+      "preview": "Live image",
+      "shooting": "Taking the photo…",
+      "taken": "Photo taken at {time}. It is not kept with the guests' photos.",
+      "failed": "The photo could not be taken: the camera was restarted, see the log.",
+      "shoot": "Take the photo",
+      "again": "Back to live",
+      "close": "Close"
     }
   },
   "remote_gallery": {

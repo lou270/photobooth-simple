@@ -358,10 +358,23 @@ class TemplateCollage:
         self._preview_cache = tmp_output
         return tmp_output
 
+    def _dummy_photos(self):
+        return [self._dummies[min(i, len(self._dummies) - 1)] for i in range(self.get_photos_required())]
+
     def assemble_with_dummies(self):
         """The collage at 300 dpi with the sample photos in every slot."""
-        image_paths = [self._dummies[min(i, len(self._dummies) - 1)] for i in range(self.get_photos_required())]
-        return self.assemble(image_paths, full_resolution=False)
+        return self.assemble(self._dummy_photos(), full_resolution=False)
+
+    def write_test_sheet(self, output_path):
+        """The sheet as a guest's would go to the printer, the sample photos in
+        every slot; returns the file to print.
+
+        For the operator's test page: the layout and the cuts are the ones of
+        the evening, which a printer's own test pattern says nothing about.
+        """
+        self.assemble(self._dummy_photos(), output_path=output_path, for_print=True)
+        print_path = output_path.replace('.jpg', '_print.jpg')
+        return print_path if self.uses_print_version() else output_path
 
     def assemble(self, image_paths, output_path=None, for_print=False, photo_filter=None, full_resolution=True):
         """

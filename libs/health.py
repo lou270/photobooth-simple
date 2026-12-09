@@ -12,7 +12,10 @@ is what lets them be tested without a camera, a printer or a Raspberry Pi.
 
 A check returns its facts as translation keys with their values, not as
 sentences: the screen words them in the booth's language (service.facts.* in
-locales/), problems first.
+locales/), problems first. It also names what can be done about them from the
+booth - start the queue again, take a test photo - as keys the screen turns
+into buttons: which remedy fits follows from the state, so it is decided where
+the state is judged.
 """
 
 import logging
@@ -31,7 +34,7 @@ OK, WARN, FAIL, OFF = 'ok', 'warn', 'fail', 'off'
 _SEVERITY = {OFF: 0, OK: 1, WARN: 2, FAIL: 3}
 
 Fact = namedtuple('Fact', 'key params')
-Check = namedtuple('Check', 'key status facts')
+Check = namedtuple('Check', 'key status facts actions', defaults=((),))
 
 # The booth's address on the debug hotspot install.sh creates (setup/lib.sh).
 # Guests are never on that network, so a code carrying it leads them nowhere.
@@ -59,9 +62,14 @@ class _Row:
         self.status = OK
         self._problems = []
         self._facts = []
+        self._actions = []
 
     def say(self, key, **params):
         self._facts.append(Fact(key, params))
+
+    def offer(self, *actions):
+        """What the operator can do about this row from the booth, in the order shown."""
+        self._actions.extend(actions)
 
     def flag(self, status, key, **params):
         self._problems.append(Fact(key, params))
@@ -71,7 +79,7 @@ class _Row:
     def done(self, status=None):
         # Problems first: the row has one line, and it has to open on what
         # needs doing.
-        return Check(self.key, status or self.status, tuple(self._problems + self._facts))
+        return Check(self.key, status or self.status, tuple(self._problems + self._facts), tuple(self._actions))
 
 
 def worst(checks):
@@ -99,6 +107,11 @@ def check_camera(capture, preview=None):
     backend = capture.get('backend', 'unknown')
     if capture.get('responding') is False:
         row.flag(FAIL, 'camera.silent')
+    else:
+        row.offer('test_photo')
+    # Rebuilding the devices is what brings back a body that was switched off
+    # and on again: the handle the booth holds on it is gone for good.
+    row.offer('reconnect')
 
     if backend == 'fake':
         # Fine on a workstation, never on a booth in front of guests.
@@ -179,6 +192,16 @@ def check_printer(configured, info=None, missing=None, prints=None):
     queued = info.get('queued') or 0
     if queued:
         row.say('printer.queued_one' if queued == 1 else 'printer.queued_many', count=queued)
+
+    # One remedy per state rather than every button all the time: a queue that
+    # is stuck is tried again or emptied, and only one with nothing in it and
+    # nothing wrong is worth a sheet to prove it prints.
+    if problem:
+        row.offer('retry_printer')
+    if queued:
+        row.offer('clear_queue')
+    if not problem and not queued:
+        row.offer('test_page')
 
     if prints:
         if prints.get('enabled'):
@@ -278,6 +301,8 @@ def check_network(url, addresses, web_running, guests_need_it=False, fixed=False
         row.flag(severity, 'network.web_local_only')
     else:
         row.say('network.web_ok')
+    # The code guests are shown, to try with one's own phone.
+    row.offer('guest_qr')
     return row.done()
 
 
@@ -372,6 +397,9 @@ def check_lights(ring, chevrons):
             row.flag(FAIL, 'lights.chevrons_silent', port=chevrons.get('port'))
         else:
             row.say(f'lights.chevrons_{driver}')
+
+    if (ring.get('enabled') and ring.get('active')) or (chevrons.get('enabled') and chevrons.get('active')):
+        row.offer('test_lights')
     return row.done()
 
 
@@ -441,4 +469,5 @@ def check_system(version, clock_synchronized=None, clock_set_by_hand=False, temp
             row.flag(WARN, 'system.under_voltage_earlier')
         else:
             row.say('system.power_ok')
+    row.offer('set_clock')
     return row.done()

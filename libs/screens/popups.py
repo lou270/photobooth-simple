@@ -1,6 +1,7 @@
 """Overlays shown on top of a screen: the sharing QR code, the question asked
-before something is thrown away, and what the service screen asks its
-operator - a code, a date and time, a choice."""
+before something is thrown away, and what the service screen asks or shows its
+operator - a code, a date and time, a choice, the booth's latest errors, a
+test photo."""
 
 import calendar
 import io
@@ -19,16 +20,18 @@ from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.image import Image
 from kivy.uix.label import Label
+from kivy.uix.scrollview import ScrollView
 from kivy.uix.widget import Widget
 from kivy.core.image import Image as CoreImage
+from kivy.utils import escape_markup, get_hex_from_color
 
 from libs.i18n import t
 from libs.kivywidgets import (
-    icon_button_label, make_icon_button, ResizeLabel, RoundedButton, short_side, window_size_registry,
+    icon_button_label, KivyCamera, make_icon_button, ResizeLabel, RoundedButton, short_side, window_size_registry,
 )
 from libs.screens.theme import (
     CANCEL_COLOR, CONFIRM_COLOR, HOME_COLOR, ICON_CANCEL, ICON_CONFIRM, ICON_DELETE, ICON_ERASE,
-    ICON_MINUS, ICON_PLUS, ICON_TTF, SMALL_FONT, STEPPER_COLOR, wh_bind,
+    ICON_MINUS, ICON_PLUS, ICON_TTF, SMALL_FONT, STATUS_WARN_COLOR, STEPPER_COLOR, wh_bind,
 )
 
 
@@ -502,65 +505,36 @@ def card_label(text='', font=card_font, color=CARD_TEXT_COLOR, bold=False, **kwa
     return label
 
 
-class CardPopup(FloatLayout):
-    """A white card over the darkened screen, taking every touch while it is up.
-
-    The card is measured against the short side, like everything else, and
-    never wider or taller than the window: the same card fits a panel lying
-    flat and one stood upright.
+class Overlay(FloatLayout):
+    """Something drawn over the whole screen, taking every touch while it is up.
 
     `auto_dismiss_seconds` closes it on its own, for the screen that never
     leaves by itself: see QRCodePopup, whose reasons are the same.
     """
 
-    # Fractions of the short side.
-    CARD_SIZE = (1.0, 0.7)
+    VEIL_COLOR = (0, 0, 0, 0.8)
 
     def __init__(self, on_dismiss=None, auto_dismiss_seconds=0, **kwargs):
-        super(CardPopup, self).__init__(**kwargs)
+        super(Overlay, self).__init__(**kwargs)
         self.on_dismiss = on_dismiss
         self._closed = False
         self._auto_dismiss_seconds = auto_dismiss_seconds
         self._auto_dismiss_clock = None
 
         with self.canvas.before:
-            Color(0, 0, 0, 0.8)
+            Color(*self.VEIL_COLOR)
             self._veil = Rectangle(pos=self.pos, size=self.size)
         self.bind(pos=self._update_veil, size=self._update_veil)
-
-        self.card = BoxLayout(
-            orientation='vertical',
-            size_hint=(None, None),
-            pos_hint={'center_x': 0.5, 'center_y': 0.5},
-            padding=short_side(0.035),
-            spacing=short_side(0.018),
-        )
-        with self.card.canvas.before:
-            Color(1, 1, 1, 1)
-            self._plate = RoundedRectangle(pos=self.card.pos, size=self.card.size, radius=[short_side(0.022)])
-        self.card.bind(pos=self._update_plate, size=self._update_plate)
-        self._size_card()
-        window_size_registry.add(self, lambda popup: popup._size_card())
-        self.add_widget(self.card)
         self._arm_auto_dismiss()
-
-    def _size_card(self):
-        width, height = self.CARD_SIZE
-        self.card.size = (min(short_side(width), Window.width * 0.94),
-                          min(short_side(height), Window.height * 0.94))
 
     def _update_veil(self, *args):
         self._veil.pos = self.pos
         self._veil.size = self.size
 
-    def _update_plate(self, *args):
-        self._plate.pos = self.card.pos
-        self._plate.size = self.card.size
-
     # --- closing --------------------------------------------------------------
 
     def close(self, *args):
-        """Ask whoever put the popup up to take it down, once."""
+        """Ask whoever put the overlay up to take it down, once."""
         if self._closed:
             return
         self._closed = True
@@ -584,21 +558,65 @@ class CardPopup(FloatLayout):
         if self.parent is not None:
             self.close()
 
+    def release(self):
+        """Stop whatever the overlay left running. Called by the screen taking it
+        down, which may be leaving without the overlay having been closed."""
+        self._cancel_auto_dismiss()
+
     # --- touches --------------------------------------------------------------
 
     def on_touch_down(self, touch):
-        """Nothing under the card sees a touch: see QRCodePopup.on_touch_down."""
+        """Nothing under the overlay sees a touch: see QRCodePopup.on_touch_down."""
         self._arm_auto_dismiss()
-        super(CardPopup, self).on_touch_down(touch)
+        super(Overlay, self).on_touch_down(touch)
         return True
 
     def on_touch_move(self, touch):
-        super(CardPopup, self).on_touch_move(touch)
+        super(Overlay, self).on_touch_move(touch)
         return True
 
     def on_touch_up(self, touch):
-        super(CardPopup, self).on_touch_up(touch)
+        super(Overlay, self).on_touch_up(touch)
         return True
+
+
+class CardPopup(Overlay):
+    """A white card over the darkened screen.
+
+    The card is measured against the short side, like everything else, and
+    never wider or taller than the window: the same card fits a panel lying
+    flat and one stood upright.
+    """
+
+    # Fractions of the short side.
+    CARD_SIZE = (1.0, 0.7)
+
+    def __init__(self, **kwargs):
+        super(CardPopup, self).__init__(**kwargs)
+
+        self.card = BoxLayout(
+            orientation='vertical',
+            size_hint=(None, None),
+            pos_hint={'center_x': 0.5, 'center_y': 0.5},
+            padding=short_side(0.035),
+            spacing=short_side(0.018),
+        )
+        with self.card.canvas.before:
+            Color(1, 1, 1, 1)
+            self._plate = RoundedRectangle(pos=self.card.pos, size=self.card.size, radius=[short_side(0.022)])
+        self.card.bind(pos=self._update_plate, size=self._update_plate)
+        self._size_card()
+        window_size_registry.add(self, lambda popup: popup._size_card())
+        self.add_widget(self.card)
+
+    def _size_card(self):
+        width, height = self.CARD_SIZE
+        self.card.size = (min(short_side(width), Window.width * 0.94),
+                          min(short_side(height), Window.height * 0.94))
+
+    def _update_plate(self, *args):
+        self._plate.pos = self.card.pos
+        self._plate.size = self.card.size
 
 
 class ChoicePopup(CardPopup):
@@ -919,6 +937,10 @@ class ClockPopup(CardPopup):
         self._stop_repeat()
         super(ClockPopup, self).close()
 
+    def release(self):
+        self._stop_repeat()
+        super(ClockPopup, self).release()
+
     def _set_enabled(self, enabled):
         for button in (self.btn_cancel, self.btn_set):
             button.disabled = not enabled
@@ -935,3 +957,206 @@ class ClockPopup(CardPopup):
         self.status.color = CARD_ERROR_COLOR
         self.status.text = text
         self._set_enabled(True)
+
+
+class LogPopup(CardPopup):
+    """The booth's latest warnings and errors, newest first, each with its time.
+
+    `entries` are libs/problem_log.py's: (time, level, text). What went wrong
+    is read where it went wrong, by someone with no laptop; the whole log
+    stays under /admin/logs.
+    """
+
+    # Tall on a panel stood upright: a list is worth every line it can show.
+    CARD_SIZE = (1.62, 1.5)
+    ERROR_LEVELS = ('ERROR', 'CRITICAL')
+
+    def __init__(self, entries, **kwargs):
+        super(LogPopup, self).__init__(**kwargs)
+        self.card.spacing = short_side(0.01)
+        self.card.add_widget(card_label(t('service.log.title'), font=card_title_font, bold=True,
+                                        size_hint=(1, None), height=short_side(0.06)))
+        self.card.add_widget(card_label(t('service.log.subtitle'), font=self.line_font, color=CARD_HINT_COLOR,
+                                        size_hint=(1, None), height=short_side(0.05)))
+
+        self.lines = []
+        if entries:
+            self.card.add_widget(self._list(entries))
+        else:
+            self.card.add_widget(card_label(t('service.log.empty'), color=CARD_HINT_COLOR))
+
+        actions = AnchorLayout(anchor_x='center', anchor_y='center', size_hint=(1, None), height=short_side(0.095))
+        close = make_text_button(t('service.log.close'), STEPPER_COLOR, self.close)
+        close.size_hint = (None, 1)
+        close.width = short_side(0.36)
+        wh_bind(close, 'width', lambda: short_side(0.36))
+        actions.add_widget(close)
+        self.card.add_widget(actions)
+
+    @staticmethod
+    def line_font():
+        return short_side(0.027)
+
+    def _list(self, entries):
+        column = GridLayout(cols=1, size_hint_y=None, spacing=short_side(0.012),
+                            padding=(0, short_side(0.006), short_side(0.02), short_side(0.006)))
+        column.bind(minimum_height=column.setter('height'))
+        time_color = get_hex_from_color(CARD_HINT_COLOR)
+        for entry in entries:
+            is_error = entry.level in self.ERROR_LEVELS
+            moment = datetime.fromtimestamp(entry.time).strftime('%H:%M:%S')
+            line = Label(
+                text=f'[color={time_color}]{moment}[/color]   {escape_markup(entry.text)}',
+                markup=True,
+                font_size=self.line_font(),
+                color=CARD_ERROR_COLOR if is_error else CARD_TEXT_COLOR,
+                halign='left',
+                valign='top',
+                size_hint_y=None,
+            )
+            wh_bind(line, 'font_size', self.line_font)
+            # As tall as its words once wrapped to the card's width.
+            line.bind(width=lambda label, width: setattr(label, 'text_size', (width, None)),
+                      texture_size=lambda label, size: setattr(label, 'height', size[1]))
+            self.lines.append(line)
+            column.add_widget(line)
+
+        scroll = ScrollView(do_scroll_x=False, bar_width=short_side(0.008), scroll_type=['bars', 'content'],
+                            bar_color=(0, 0, 0, 0.45), bar_inactive_color=(0, 0, 0, 0.2))
+        scroll.add_widget(column)
+        return scroll
+
+
+class PhotoTestPopup(Overlay):
+    """The camera's live image over the whole screen, and a photo taken on demand.
+
+    How an operator checks the framing and the exposure without walking a
+    session through: nothing here is saved among the guests' photos. The
+    application takes the photo (`app.take_test_photo`), under the same
+    timeout as a guest's and with the same lights.
+    """
+
+    # Opaque: a photo is judged against black, not against the screen behind.
+    VEIL_COLOR = (0.04, 0.05, 0.06, 1)
+    BAR_HEIGHT = 0.15
+
+    def __init__(self, app, **kwargs):
+        super(PhotoTestPopup, self).__init__(**kwargs)
+        self.app = app
+        self.state = None
+        self._released = False
+
+        self.stage = AnchorLayout(anchor_x='center', anchor_y='center', size_hint=(None, None))
+        self.add_widget(self.stage)
+        self.camera = KivyCamera(app=app, fps=app.devices.get_preview_fps(), fit_mode='contain')
+        self.photo = Image(fit_mode='contain', nocache=True)
+
+        self.status = Label(halign='left', valign='middle', size_hint=(None, None), color=(1, 1, 1, 0.82),
+                            font_size=card_font())
+        wh_bind(self.status, 'font_size', card_font)
+        self.add_widget(self.status)
+
+        self.btn_close = make_text_button(t('service.test_photo.close'), STEPPER_COLOR, self.close)
+        self.btn_shoot = make_text_button(t('service.test_photo.shoot'), CONFIRM_COLOR, self._shoot_or_resume)
+        for button in (self.btn_close, self.btn_shoot):
+            button.size_hint = (None, None)
+            self.add_widget(button)
+
+        self.bind(pos=self._layout, size=self._layout)
+        window_size_registry.add(self, lambda popup: popup._layout())
+        self._show_preview()
+
+    def _layout(self, *args):
+        width, height = self.size
+        if not width or not height:
+            return
+        margin = short_side(0.03)
+        button_height = short_side(0.095)
+        row = short_side(self.BAR_HEIGHT)
+        # On a panel stood upright the words go above the buttons: beside
+        # them, there is room for three of them a line.
+        stacked = width < short_side(1.4)
+        bar = row + (short_side(0.09) if stacked else 0)
+        self.stage.pos = (self.x, self.y + bar)
+        self.stage.size = (width, height - bar)
+
+        y = self.y + (row - button_height) / 2.0
+        right = self.right - margin
+        for button, button_width in ((self.btn_shoot, short_side(0.36)), (self.btn_close, short_side(0.26))):
+            button.size = (button_width, button_height)
+            button.pos = (right - button_width, y)
+            right = button.x - short_side(0.02)
+        if stacked:
+            self.status.pos = (self.x + margin, self.y + row - short_side(0.01))
+            self.status.size = (width - 2 * margin, bar - row)
+        else:
+            self.status.pos = (self.x + margin, self.y)
+            self.status.size = (max(1, right - self.x - margin), bar)
+        self.status.text_size = self.status.size
+
+    def _stage(self, widget):
+        """Show the live image or the photo taken, whichever `widget` is."""
+        for other in (self.camera, self.photo):
+            if other is not widget and other.parent is not None:
+                self.stage.remove_widget(other)
+        if widget.parent is None:
+            self.stage.add_widget(widget)
+
+    def _say(self, text, problem=False):
+        self.status.text = text
+        self.status.color = STATUS_WARN_COLOR if problem else (1, 1, 1, 0.82)
+
+    def _set_busy(self, busy):
+        self.btn_shoot.disabled = busy
+        self.btn_close.disabled = busy
+
+    def _show_preview(self):
+        self.state = 'preview'
+        self._stage(self.camera)
+        self.app.wake_camera_preview()
+        self.camera.start(self.app.get_format_aspect_ratio(0, 0))
+        self.btn_shoot.text = t('service.test_photo.shoot')
+        self._say(t('service.test_photo.preview'))
+        self._set_busy(False)
+
+    def _shoot_or_resume(self, obj=None):
+        if self.state == 'preview':
+            self._shoot()
+        elif self.state in ('photo', 'failed'):
+            self._show_preview()
+
+    def _shoot(self):
+        self.state = 'shooting'
+        self._say(t('service.test_photo.shooting'))
+        self._set_busy(True)
+        self.app.take_test_photo(self._photo_taken)
+
+    def _photo_taken(self, path):
+        if self._released:
+            return
+        self.camera.stop()
+        self._set_busy(False)
+        self.btn_shoot.text = t('service.test_photo.again')
+        if path is None:
+            self.state = 'failed'
+            self._say(t('service.test_photo.failed'), problem=True)
+            return
+        self.state = 'photo'
+        self.photo.source = path
+        # The same file every time: without this the first photo is the one
+        # shown for every one after it.
+        self.photo.reload()
+        self._stage(self.photo)
+        self._say(t('service.test_photo.taken', time=datetime.now().strftime('%H:%M:%S')))
+
+    def close(self, *args):
+        # Not while the camera is taking the photo: the buttons are off, and
+        # the application is about to answer.
+        if self.state == 'shooting':
+            return
+        super(PhotoTestPopup, self).close()
+
+    def release(self):
+        self._released = True
+        self.camera.stop()
+        super(PhotoTestPopup, self).release()

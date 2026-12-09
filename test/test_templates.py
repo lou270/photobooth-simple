@@ -138,3 +138,18 @@ def test_each_shot_is_framed_for_its_own_slot():
     assert template.get_aspect_ratio(1) == 1.0
     # Past the last slot, the last slot: never an IndexError mid-session.
     assert template.get_aspect_ratio(5) == 1.0
+
+
+def test_the_test_sheet_is_what_goes_to_the_printer_with_the_sample_photos(tmp_path):
+    """The operator's test page: the evening's layout, which a printer's own
+    test pattern says nothing about."""
+    template = TemplateCollage(template=DEFAULT_TEMPLATE)
+    output = str(tmp_path / 'test_page.jpg')
+
+    to_print = template.write_test_sheet(output)
+
+    assert Path(to_print).is_file()
+    expected = output.replace('.jpg', '_print.jpg') if template.uses_print_version() else output
+    assert to_print == expected
+    sheet = cv2.imread(to_print)
+    assert sheet is not None and sheet.std() > 1, 'a blank sheet proves nothing'

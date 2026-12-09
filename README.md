@@ -57,8 +57,10 @@ with no hardware at all for development.
 - **Web admin:** every setting in a typed form with its default and its help text,
   logs, statistics, bulk download, moderation of phone photos, restart.
 - **Service screen:** on the booth itself, behind a long press and a code: the
-  state of the camera, the printer, the network, the storage and the lights, the
-  clock, restart and switch off.
+  state of the camera, the printer, the network, the storage and the lights,
+  with what can be done about each beside it - a test photo, the print queue
+  started again or emptied, a test page, the lights played - then the latest
+  errors, the clock, restart and switch off.
 - **Template editor:** a browser-based layout designer with levels, images, shapes,
   photo slots and variable texts, sized from the printer's own driver.
 - **Dressed for each event:** welcome title, subtitle, lettering, background
@@ -308,29 +310,51 @@ camera that would not come back - shows a **SERVICE** button beside
 **RESTART**, behind the same code.
 
 **What it shows.** One row per part of the booth, refreshed every few seconds,
-each with a line saying what is wrong and what to do about it:
+each with a line saying what is wrong and, on its right, the buttons that state
+calls for:
 
-| Row | What it reports |
-| --- | --- |
-| Camera | The body and its battery; a mode dial on which the configured shutter speed or aperture is ignored; a body that stopped answering |
-| Printer | Out of paper, ribbon used up, cover open, jam, queue paused by hand or unknown to CUPS; sheets waiting; prints against `MAX_PRINTS` |
-| Network and QR codes | The address the QR codes carry and how it is reached; codes that point at the debug hotspot or nowhere; the web server |
-| Storage | Free space against the thresholds that stop the booth, sessions saved, USB drive |
-| Lights | Ring light and chevrons, and why one asked for in `config.ini` is not driven |
-| System | Version, clock, temperature, and a Raspberry Pi that is under voltage |
+| Row | What it reports | Its buttons |
+| --- | --- | --- |
+| Camera | The body and its battery; a mode dial on which the configured shutter speed or aperture is ignored; a body that stopped answering | **Test photo**, **Reconnect** |
+| Printer | Out of paper, ribbon used up, cover open, jam, queue paused by hand or unknown to CUPS; sheets waiting; prints against `MAX_PRINTS` | **Try again** and **Empty the queue** when it is stuck, **Test page** when it is idle |
+| Network and QR codes | The address the QR codes carry and how it is reached; codes that point at the debug hotspot or nowhere; the web server | **Guest QR code** |
+| Storage | Free space against the thresholds that stop the booth, sessions saved, USB drive | |
+| Lights | Ring light and chevrons, and why one asked for in `config.ini` is not driven | **Test** |
+| System | Version, clock, temperature, and a Raspberry Pi that is under voltage | **Set the clock** |
 
 A row turns amber for something to look at and red for something that keeps the
 booth from doing its job. A part switched off in `config.ini` is grey: it is
 not missing.
 
-**What it does.**
+**What the rows' buttons do.** Each says on its row that it is under way, then
+how it went.
 
+- **Test photo:** the camera's live image over the whole screen, and a photo
+  taken on demand, lit like a guest's. It checks the framing and the exposure
+  without walking a session through, and is not saved among the guests' photos.
+- **Reconnect:** rebuilds the camera, as the booth does by itself after a
+  failed shot: for a body that was switched off and on, or a cable pushed back
+  in.
+- **Try again:** starts the print queue again now rather than within thirty
+  seconds, a queue paused by hand included. **Empty the queue** cancels the
+  sheets still waiting, for guests who left while the printer was out of paper.
+- **Test page:** one sheet of the first format with the sample photos, laid out
+  and cut like a guest's. It is not counted against `MAX_PRINTS`.
+- **Guest QR code:** the code that leads guests to the gallery, to try with
+  one's own phone.
+- **Test** (lights): what the ring and the chevrons do for a shot, a countdown
+  then the flash.
 - **Set the clock:** a Pi keeps no clock while unplugged, and a booth on a
   travel router never hears from a time server, so the date printed on the
   photos (`{date}`) is whatever the last evening left. Day, month, year, hour
   and minute each sit between a plus and a minus; a button held keeps stepping.
+
+**At the bottom of the screen.**
+
 - **Admin QR code:** leads a phone to `/admin`, joining the guests' network
   first when `[WiFi]` describes one.
+- **Log:** the warnings and errors since the booth started, the latest first,
+  each with its time. The whole log stays under `/admin/logs`.
 - **Restart the app**, **Reboot** and **Switch off**, each asked twice. Switch
   the booth off here rather than by its plug: the Pi's storage does not always
   survive the plug.
@@ -649,6 +673,7 @@ libs/
   stats_store.py        Usage statistics and print quota
   usb_transfer.py       USB export
   health.py             What state each part of the booth is in: service screen, doctor
+  problem_log.py        The latest warnings and errors, kept for the service screen
   system_control.py     Set the host's clock, switch it off, reboot it
   event.py, i18n.py,    Event texts and fonts, translations, tunable delays,
   timings.py, ...       network addresses, shared Kivy widgets

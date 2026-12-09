@@ -427,9 +427,12 @@ queue again, the guest's photo still in it, and either the driver finds the
 printer still empty and pauses it again, or the photo comes out. Refilling the
 printer is enough; the booth tells the guest the printer is out of paper as
 soon as the queue stops. A queue paused by hand (`cupsdisable`, or Pause on
-CUPS's web page) is left paused. Starting a queue is a CUPS administrator's
-operation: the booth's user must be in the `lpadmin` group, which `install.sh`
-sees to; otherwise the log says `could not start <name> again`.
+CUPS's web page) is left paused, until someone presses **Try again** on the
+service screen's Printer row, which starts any queue at once. **Empty the
+queue**, on the same row, cancels the sheets nobody is waiting for any more.
+Starting a queue is a CUPS administrator's operation: the booth's user must be
+in the `lpadmin` group, which `install.sh` sees to; otherwise the log says
+`could not start <name> again`, and the button that it could not be started.
 
 **Guests scan the code but nothing loads.** Check the address the doctor reports:
 it is the one the codes carry, and the phone must be on that same network. On
@@ -450,6 +453,14 @@ clears the count.
 off. The polkit rule is missing: run `./install.sh` again, then
 `./setup/doctor.sh` to check. "This machine has no clock the booth can set"
 means `timedatectl` itself is missing, as on a development machine.
+
+**A button of the service screen answers "see the log".** Its **Log** button,
+at the bottom, shows the warnings and errors since the booth started, the
+reason among them. What earlier runs logged is under `/admin/logs`.
+
+**Reconnect restarts the booth.** The camera's driver would not let go of the
+body, and freeing it by force would crash the application: the booth restarts
+instead, which takes a few seconds and brings the camera back the same.
 
 **The date on the prints is wrong.** The booth has no internet and the Pi kept
 no clock while unplugged: set it from the service screen. The row "System"

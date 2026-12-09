@@ -699,9 +699,8 @@ class Picamera2Camera(Camera):
 class CupsPrinter(PrintDevice):
     _name = None
     # What had stopped the queue when the booth last started it again, and
-    # when, by time.monotonic(): see resume_if_stopped(). Written by the
-    # booth's watch thread only, as one tuple so get_problem() never reads half
-    # of it.
+    # when, by time.monotonic(): see resume_if_stopped() and start_again().
+    # Written as one tuple, so get_problem() never reads half of it.
     _resumed = (None, None)
 
     # IPP printer-state, RFC 8011 section 5.4.11: 3 idle, 4 processing.
@@ -1089,6 +1088,56 @@ class CupsPrinter(PrintDevice):
         )
         return True
 
+    def start_again(self, now=None):
+        """Start this queue again because the operator asked, whatever stopped it.
+
+        What resume_if_stopped() does every RESUME_INTERVAL, without the wait
+        and without its one exception: a queue paused by hand stays paused for
+        the booth, not for the person standing at it. A queue that stopped
+        taking jobs is opened again too. Raises when CUPS refuses.
+
+        On a connection of its own: asked from the service screen's thread.
+        """
+        if self._instance is None or not self._name:
+            raise RuntimeError('No print queue to start')
+        connection = self._connect()
+        printer = connection.getPrinters().get(self._name)
+        if not printer:
+            raise RuntimeError(f"CUPS no longer knows the queue '{self._name}'")
+        stopped_by_driver = (printer.get('printer-state') == self.PRINTER_STATE_STOPPED
+                             and not self._paused_by_hand(printer))
+        problem = self.why_stopped(printer) if stopped_by_driver else None
+        connection.enablePrinter(self._name)
+        connection.acceptJobs(self._name)
+        if problem:
+            # Still what holds the sheets until this try proves otherwise:
+            # see get_problem.
+            self._resumed = (problem, time.monotonic() if now is None else now)
+        Logger.warning('CupsPrinter: started %s again on the operator\'s request (%s)', self._name, problem or 'paused')
+
+    def cancel_queued_jobs(self):
+        """Cancel every sheet waiting in this queue: (cancelled, refused).
+
+        For the photos nobody is waiting for any more: the guests left while
+        the printer was out of paper. `refused` counts the jobs CUPS would not
+        let the booth cancel, which are someone else's.
+
+        On a connection of its own, like start_again.
+        """
+        if self._instance is None or not self._name:
+            return 0, 0
+        connection = self._connect()
+        cancelled = refused = 0
+        for job_id in self._queue_jobs(connection):
+            try:
+                connection.cancelJob(job_id)
+                cancelled += 1
+            except Exception as exc:
+                Logger.warning('CupsPrinter: could not cancel job %s: %s', job_id, exc)
+                refused += 1
+        Logger.warning('CupsPrinter: cancelled %s queued job(s) on %s, %s refused', cancelled, self._name, refused)
+        return cancelled, refused
+
 class DeviceUtils:
     _preview = None
     _capture = None
@@ -1214,6 +1263,18 @@ class DeviceUtils:
         if self._printer is None:
             return 0
         return self._printer.cancel_stale_jobs()
+
+    def start_printer_again(self):
+        """See CupsPrinter.start_again; raises when there is no queue or CUPS refuses."""
+        if self._printer is None:
+            raise RuntimeError('No printer configured')
+        self._printer.start_again()
+
+    def cancel_queued_print_jobs(self):
+        """See CupsPrinter.cancel_queued_jobs."""
+        if self._printer is None:
+            return 0, 0
+        return self._printer.cancel_queued_jobs()
 
     def print(self, file_path, print_params={}):
         if not self._printer: raise RuntimeError('No printer configured')

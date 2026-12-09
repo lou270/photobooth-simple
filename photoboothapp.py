@@ -46,7 +46,7 @@ from libs.core import ProcessRunner, SessionStorage
 from libs.device_utils import CupsPrinter, DeviceUtils
 from libs.file_utils import FileUtils
 from libs.imaging import DEFAULT_FILTER, apply_filter, apply_filter_to_file
-from libs import event, health, i18n, system_control, touch_source
+from libs import event, health, i18n, problem_log, system_control, touch_source
 from libs.login_throttle import LoginThrottle
 from libs.net_utils import build_url, build_wifi_payload
 from libs.screens import LoadingScreen, ScreenMgr
@@ -62,6 +62,10 @@ from libs.version import APP_VERSION
 from libs.webserver import WebServer
 
 RINGLED = None
+
+# From here on: the service screen shows what went wrong since the booth
+# started, and what goes wrong while it starts is the first thing asked of it.
+problem_log.install()
 
 # How long a capture abandoned after a timeout is given to leave the camera
 # driver before we stop trying to release the device ourselves.
@@ -679,6 +683,163 @@ class PhotoboothApp(App):
 
     def reboot_machine(self, on_done):
         self._run_system_command(system_control.reboot, on_done)
+
+    # What the rows' buttons do. CUPS and the camera take their time and may
+    # not answer at all: each of these works off the UI thread and calls
+    # on_done back on it, with whether it went through.
+
+    def _run_service_action(self, name, work, on_done):
+        """Run `work` off the UI thread; on_done(ok, value) is called back on it.
+
+        ok is False when `work` raised, which is logged: the service screen
+        says the action failed and points at its log, it does not word errors.
+        """
+        def run():
+            try:
+                ok, value = True, work()
+            except Exception as exc:
+                Logger.error('PhotoboothApp: service action %s failed: %s', name, exc)
+                Logger.error(traceback.format_exc())
+                ok, value = False, None
+            Clock.schedule_once(lambda dt: on_done(ok, value), 0)
+
+        threading.Thread(target=run, name=f'photobooth-service-{name}', daemon=True).start()
+
+    def _service_directory(self):
+        """Where the operator's test files go: beside the sessions, never among them."""
+        directory = os.path.join(self.DCIM_DIRECTORY, 'service')
+        os.makedirs(directory, exist_ok=True)
+        return directory
+
+    def reconnect_camera(self, on_done):
+        """Rebuild the camera and the printer objects; on_done(ok, reconnected).
+
+        What a failed shot does by itself, on the operator's word: a body
+        switched off and on again, a cable pushed back in. `reconnected` is
+        False when the camera could not be let go of and the application is
+        restarting instead (see reset_devices).
+        """
+        self._run_service_action('reconnect', lambda: self.reset_devices(reason='service_screen'), on_done)
+
+    def retry_printer(self, on_done):
+        """Start the print queue again now, a pause made by hand included; on_done(ok, None)."""
+        self._run_service_action('retry_printer', self.devices.start_printer_again, on_done)
+
+    def clear_print_queue(self, on_done):
+        """Cancel every sheet waiting in the printer; on_done(ok, (cancelled, refused))."""
+        def work():
+            counts = self.devices.cancel_queued_print_jobs()
+            # Nothing of the booth's is waiting any more: the welcome screen
+            # stops saying the printer holds photos back.
+            with self._queued_print_jobs_lock:
+                self._queued_print_jobs = []
+            return counts
+
+        self._run_service_action('clear_queue', work, on_done)
+
+    def print_test_page(self, on_done):
+        """Print the first format with the sample photos in it; on_done(ok, job id).
+
+        One sheet of the evening's paper, laid out and cut like a guest's: it
+        is not counted against MAX_PRINTS, which is the guests' quota.
+        """
+        def work():
+            if not self.has_printer():
+                raise RuntimeError('Printer is not available')
+            template = self.print_formats[0]
+            to_print = template.write_test_sheet(os.path.join(self._service_directory(), 'test_page.jpg'))
+            options = template.get_print_params()
+            options['copies'] = '1'
+            job = self.devices.print(to_print, options)
+            Logger.info('PhotoboothApp: test page queued format=%s job=%s', template.get_name(), job)
+            return job
+
+        self._run_service_action('test_page', work, on_done)
+
+    # The lights' test, a second at a time: long enough to walk round the
+    # booth and look at each row of chevrons.
+    LIGHTS_TEST_STEP_SECONDS = 0.8
+
+    def test_lights(self, on_done):
+        """Play what the lights do for a shot - countdown, then flash; on_done(ok, None)."""
+        def work():
+            steps = 3
+            try:
+                self.ringled.start_countdown(steps * self.LIGHTS_TEST_STEP_SECONDS)
+                for remaining in range(steps, 0, -1):
+                    self.chevrons.show_countdown(remaining)
+                    time.sleep(self.LIGHTS_TEST_STEP_SECONDS)
+                self.chevrons.flash()
+                self.ringled.flash()
+                time.sleep(self.LIGHTS_TEST_STEP_SECONDS)
+            finally:
+                self.ringled.clear()
+                self.chevrons.idle()
+
+        self._run_service_action('test_lights', work, on_done)
+
+    def get_recent_problems(self, limit=40):
+        """The booth's latest warnings and errors, newest first: see libs/problem_log.py."""
+        return problem_log.recent(limit)
+
+    def wake_camera_preview(self):
+        """Ask the camera for its live image ahead of the popup that shows it,
+        as start_session() does ahead of the countdown."""
+        try:
+            self.devices.wake_preview()
+        except Exception as exc:
+            Logger.warning('PhotoboothApp: could not wake the preview: %s', exc)
+
+    def take_test_photo(self, on_done):
+        """Take a photo the way a session does, for the operator; on_done(path) on the UI thread.
+
+        path is None when the camera failed. Through the same runner as a
+        guest's shot and under the same timeout, so a camera that hangs is
+        abandoned and rebuilt here too rather than left holding the screen.
+        The photo is kept outside DCIM/tmp, where the next session would take
+        it for one of its own.
+        """
+        if self.process_runner.is_running():
+            on_done(None)
+            return
+        path = os.path.join(self._service_directory(), 'test_photo.jpg')
+        try:
+            # Lit as for a guest's shot: the exposure being tried is the one
+            # the chevrons at full power give.
+            self.chevrons.flash()
+            self._start_background_process('test_shot', self.devices.capture, path,
+                                           self.get_format_aspect_ratio(0, 0), self.ringled.flash)
+        except Exception as exc:
+            Logger.error('PhotoboothApp: could not start the test photo: %s', exc)
+            self.chevrons.idle()
+            on_done(None)
+            return
+        Clock.schedule_interval(lambda dt: self._follow_test_photo(path, on_done), 0.1)
+
+    def _follow_test_photo(self, path, on_done):
+        runner = self.process_runner
+        if runner.is_running():
+            if not runner.has_timed_out('test_shot', TIMINGS.shot_timeout):
+                return True
+            failure = 'test_photo_timeout'
+        else:
+            failure = 'test_photo_failure' if runner.has_failed('test_shot') else None
+        self.ringled.clear()
+        self.chevrons.idle()
+        if failure is None:
+            on_done(path)
+            return False
+
+        def recover():
+            try:
+                self.abandon_background_processes(kind='test_shot', reason=failure)
+                self.reset_devices(reason=failure)
+            except Exception as exc:
+                Logger.error('PhotoboothApp: device recovery after a test photo failed: %s', exc)
+            Clock.schedule_once(lambda dt: on_done(None), 0)
+
+        threading.Thread(target=recover, name='photobooth-device-recovery', daemon=True).start()
+        return False
 
     def start_session(self):
         """Where a guest goes when they ask to begin.

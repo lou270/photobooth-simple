@@ -40,8 +40,13 @@ l'opérateur : état de la borne, horloge, redémarrage, extinction).
 - Écran de service (`service.py`) : on y entre par `ServiceDoor`, depuis un
   appui long sur le coin haut droit de l'accueil (`LongPressCorner`) ou le
   bouton SERVICE d'une erreur qui attend un opérateur, après le code
-  `SERVICE_PIN` s'il y en a un. Ses fenêtres (`PinPopup`, `ClockPopup`,
-  `ChoicePopup`) sont dans `popups.py`, sur la base `CardPopup`.
+  `SERVICE_PIN` s'il y en a un. Ses fenêtres sont dans `popups.py` : sur la
+  base `CardPopup`, `PinPopup`, `ClockPopup`, `ChoicePopup` et `LogPopup` ;
+  sur `Overlay`, plein écran, `PhotoTestPopup`.
+- Chaque ligne de l'écran de service porte les boutons que son état appelle
+  (`ROW_ACTIONS` dans `service.py`, choisis par `Check.actions`). Un bouton
+  passe par `ServiceScreen._act`, qui l'annonce sur la ligne puis dit comment
+  il s'est terminé ; ce qui coûte quelque chose passe d'abord par `_confirm`.
 
 ### Threads
 - Kivy ne se touche que depuis le thread principal. Ailleurs :
@@ -58,7 +63,12 @@ l'opérateur : état de la borne, horloge, redémarrage, extinction).
 - L'écran de service interroge `app.get_health_report()` dans un thread toutes
   les 5 s (CUPS et la caméra sont lents), et les commandes système
   (`app.set_system_clock`, `power_off_machine`, `reboot_machine`) rappellent
-  l'écran sur le thread principal.
+  l'écran sur le thread principal. Ses actions de dépannage
+  (`app.retry_printer`, `clear_print_queue`, `print_test_page`,
+  `reconnect_camera`, `test_lights`) passent par `_run_service_action` : hors
+  du thread principal, puis `on_done(ok, valeur)` dessus. La photo test
+  (`app.take_test_photo`) suit le `ProcessRunner`, sous le même délai qu'une
+  prise de vue, et reconstruit les périphériques si elle échoue.
 
 ### Où vit quoi
 - Caméras : contrat dans `libs/hardware/camera.py`, backends Picamera2,
@@ -75,7 +85,13 @@ l'opérateur : état de la borne, horloge, redémarrage, extinction).
   CUPS) et rendent des faits, clés de traduction sous `service.facts.*`.
   Ses sondes servent aussi à `tools/doctor.py`. Ajouter un fait : la clé dans
   `health.py`, ses mots dans les deux locales, `test/test_health.py` vérifie
-  qu'il n'en manque pas.
+  qu'il n'en manque pas. Un `check_*` nomme aussi les remèdes de sa ligne
+  (`row.offer('retry_printer')`) : ajouter un bouton, c'est une clé là, son
+  libellé sous `service.actions`, sa place dans `ROW_ACTIONS` et sa méthode
+  dans `ServiceScreen`.
+- Journal : `libs/problem_log.py` garde en mémoire les derniers avertissements
+  et erreurs avec leur heure (le fichier de Kivy n'en porte pas), pour le
+  bouton Journal de l'écran de service.
 - Hôte : `libs/system_control.py` règle l'horloge (`timedatectl`), éteint et
   redémarre (`systemctl`), autorisé par la règle polkit qu'écrit `install.sh`
   (`setup/templates/49-photobooth-service.rules.tmpl`).

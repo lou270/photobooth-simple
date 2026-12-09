@@ -81,3 +81,9 @@ def test_closed_camera_reports_unhealthy():
     camera.close()
 
     assert not camera.is_healthy()
+
+
+def test_closing_says_the_camera_was_released():
+    """DeviceUtils.close() reads anything else as a camera that would not let
+    go, and the application restarts rather than rebuild its devices."""
+    assert FakeCamera().close() is True

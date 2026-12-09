@@ -376,3 +376,68 @@ def test_the_two_languages_word_the_same_service_screen():
     ]
 
     assert catalogs[0] == catalogs[1]
+
+
+# --- what can be done about it -------------------------------------------------
+
+def test_a_camera_that_answers_can_be_tried_and_reconnected():
+    check = health.check_camera({'backend': 'gphoto2', 'responding': True, 'model': 'Canon EOS 1100D'})
+
+    assert check.actions == ('test_photo', 'reconnect')
+
+
+def test_a_camera_that_stopped_answering_is_only_worth_reconnecting():
+    """A test photo of a body that is gone would only time out."""
+    check = health.check_camera({'backend': 'gphoto2', 'responding': False})
+
+    assert check.actions == ('reconnect',)
+
+
+def test_no_camera_at_all_offers_nothing():
+    assert health.check_camera(None).actions == ()
+
+
+@pytest.mark.parametrize('info, actions', [
+    # Stuck with photos in it: try again, or give up on them.
+    ({'problem': 'paper', 'queued': 2}, ('retry_printer', 'clear_queue')),
+    # Stopped with nothing waiting: nothing to throw away.
+    ({'problem': 'stopped', 'queued': 0}, ('retry_printer',)),
+    ({'paused': True, 'problem': 'stopped', 'queued': 0}, ('retry_printer',)),
+    # Printing: the sheets can still be called off.
+    ({'problem': None, 'queued': 1}, ('clear_queue',)),
+    # Idle and fine: the one state a sheet is worth spending to prove it.
+    ({'problem': None, 'queued': 0}, ('test_page',)),
+])
+def test_the_printer_offers_the_remedy_its_state_calls_for(info, actions):
+    assert health.check_printer('photobooth', info).actions == actions
+
+
+def test_a_printer_the_booth_does_not_have_offers_nothing():
+    assert health.check_printer(None).actions == ()
+    assert health.check_printer('photobooth', None, missing='no_queue').actions == ()
+
+
+def test_the_guests_code_can_always_be_shown():
+    check = health.check_network('http://192.168.8.20/', [('eth0', '192.168.8.20')], web_running=True)
+
+    assert check.actions == ('guest_qr',)
+
+
+def test_only_lights_that_are_driven_can_be_tested():
+    assert health.check_lights(RING, NO_CHEVRONS).actions == ('test_lights',)
+    assert health.check_lights(NO_RING, CHEVRONS).actions == ('test_lights',)
+    assert health.check_lights(NO_RING, NO_CHEVRONS).actions == ()
+    assert health.check_lights({'enabled': True, 'active': False}, NO_CHEVRONS).actions == ()
+
+
+def test_the_clock_can_always_be_set():
+    assert health.check_system('1.2').actions == ('set_clock',)
+
+
+def test_storage_has_nothing_to_press():
+    assert health.check_storage(usage(40, 20), 2.0, 90.0).actions == ()
+
+
+def test_a_check_built_without_actions_has_none():
+    """The application builds one by hand for a row it could not read."""
+    assert health.Check('printer', WARN, ()).actions == ()

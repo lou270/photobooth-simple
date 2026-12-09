@@ -98,7 +98,15 @@
       "set_clock": "Régler l'heure",
       "admin_qr": "QR code admin",
       "restart_app": "Redémarrer l'appli",
-      "power": "Éteindre"
+      "power": "Éteindre",
+      "test_photo": "Photo test",
+      "reconnect": "Reconnecter",
+      "retry_printer": "Réessayer",
+      "clear_queue": "Vider la file",
+      "test_page": "Page de test",
+      "guest_qr": "QR code invités",
+      "test_lights": "Tester",
+      "log": "Journal"
     },
     "facts": {
       "unreadable": "état inconnu (voir le journal)",
@@ -250,6 +258,53 @@
     "admin_qr": {
       "title": "PAGES D'ADMINISTRATION",
       "closed": "Administration fermée : définissez d'abord ADMIN_PASSWORD."
+    },
+    "notes": {
+      "reconnecting": "Reconnexion de l'appareil photo…",
+      "reconnected": "Appareil photo reconnecté",
+      "reconnect_failed": "L'appareil photo n'a pas pu être reconnecté : voir le journal",
+      "reconnect_restarts": "L'appareil photo ne se libère pas : l'application redémarre",
+      "retrying": "Relance de la file…",
+      "retried": "File relancée : une feuille en attente sort si l'imprimante est prête",
+      "retry_failed": "La file n'a pas pu être relancée : voir le journal",
+      "clearing": "Vidage de la file…",
+      "cleared_one": "1 feuille annulée",
+      "cleared_many": "{count} feuilles annulées",
+      "clear_refused": "{count} feuille(s) n'ont pas pu être annulées : voir le journal",
+      "clear_failed": "La file n'a pas pu être vidée : voir le journal",
+      "sending_test_page": "Préparation de la page de test…",
+      "test_page_sent": "Page de test envoyée à l'imprimante",
+      "test_page_failed": "La page de test n'a pas pu être imprimée : voir le journal",
+      "testing_lights": "Compte à rebours, puis flash…",
+      "lights_tested": "Test terminé",
+      "lights_failed": "Les lumières n'ont pas pu être testées : voir le journal"
+    },
+    "clear_queue": {
+      "title": "Vider la file d'impression ?",
+      "message": "Les feuilles encore en attente sont annulées et ne seront jamais imprimées.",
+      "cancel": "Annuler",
+      "confirm": "Vider la file"
+    },
+    "test_page": {
+      "title": "Imprimer une page de test ?",
+      "message": "Une feuille du premier format, avec des photos d'exemple. Elle n'est pas comptée dans les tirages.",
+      "cancel": "Annuler",
+      "confirm": "Imprimer"
+    },
+    "log": {
+      "title": "Journal",
+      "empty": "Rien à signaler depuis le démarrage.",
+      "close": "Fermer",
+      "subtitle": "Avertissements et erreurs depuis le démarrage, les plus récents en premier"
+    },
+    "test_photo": {
+      "preview": "Image en direct",
+      "shooting": "Prise de vue…",
+      "taken": "Photo prise à {time}. Elle n'est pas gardée avec celles des invités.",
+      "failed": "La photo n'a pas pu être prise : l'appareil a été relancé, voir le journal.",
+      "shoot": "Prendre la photo",
+      "again": "Revenir au direct",
+      "close": "Fermer"
     }
   },
   "remote_gallery": {

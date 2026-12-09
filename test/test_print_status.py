@@ -351,3 +351,97 @@ def test_describing_a_queue_asks_on_a_connection_of_its_own():
     printer._connect = lambda: own_connection
 
     assert printer.describe()['problem'] is None
+
+
+# --- on the operator's word ----------------------------------------------------
+
+class OperatedQueue(FakeQueue):
+    """A queue that also takes what the service screen asks: accept, cancel."""
+
+    def __init__(self, *args, refuses=(), **kwargs):
+        super(OperatedQueue, self).__init__(*args, **kwargs)
+        self.accepted = 0
+        self.cancelled = []
+        self.refuses = set(refuses)
+
+    def acceptJobs(self, name):
+        assert name == 'DS620'
+        self.accepted += 1
+        self.printer['printer-is-accepting-jobs'] = True
+
+    def cancelJob(self, job_id):
+        if job_id in self.refuses:
+            raise RuntimeError('client-error-not-authorized')
+        self.cancelled.append(job_id)
+        del self.jobs[job_id]
+
+
+def test_the_operator_starts_a_queue_paused_by_hand():
+    """The booth leaves such a queue alone; the person standing at it does not have to."""
+    queue = OperatedQueue(state=5, message='Paused', reasons=['paused'])
+    printer = printer_on(queue)
+
+    printer.start_again()
+
+    assert queue.enabled == 1
+    assert printer.get_problem() is None, 'nothing the driver said is left to wait on'
+
+
+def test_the_operator_starts_a_queue_its_driver_stopped_without_the_wait():
+    queue = OperatedQueue(state=5, message=DNP_PAPER_END)
+    printer = printer_on(queue)
+
+    printer.start_again(now=100.0)
+
+    assert queue.enabled == 1
+    # Still out of paper until the try proves otherwise, as for the booth's own.
+    assert printer.get_problem(now=101.0) == 'paper'
+
+
+def test_starting_again_reopens_a_queue_that_refused_jobs():
+    queue = OperatedQueue(accepting=False)
+    printer = printer_on(queue)
+    assert printer.get_problem() == 'unavailable'
+
+    printer.start_again()
+
+    assert queue.accepted == 1
+    assert printer.get_problem() is None
+
+
+def test_a_queue_cups_will_not_start_says_so_to_the_operator():
+    """Raised, not swallowed: the service screen has to say it did not work."""
+    queue = OperatedQueue(state=5, message=DNP_PAPER_END)
+
+    def refuse(name):
+        raise RuntimeError('Forbidden')
+    queue.enablePrinter = refuse
+
+    with pytest.raises(RuntimeError, match='Forbidden'):
+        printer_on(queue).start_again()
+
+
+def test_a_queue_cups_no_longer_has_cannot_be_started():
+    queue = OperatedQueue()
+    queue.getPrinters = lambda: {}
+
+    with pytest.raises(RuntimeError, match='DS620'):
+        printer_on(queue).start_again()
+
+
+def test_emptying_the_queue_cancels_every_sheet_waiting():
+    queue = OperatedQueue(state=5, message=DNP_PAPER_END, jobs=3)
+
+    assert printer_on(queue).cancel_queued_jobs() == (3, 0)
+    assert queue.cancelled == [1, 2, 3]
+    assert queue.enabled == 0, 'emptying is not starting again'
+
+
+def test_a_sheet_that_is_someone_elses_is_counted_as_refused():
+    queue = OperatedQueue(jobs=3, refuses={2})
+
+    assert printer_on(queue).cancel_queued_jobs() == (2, 1)
+
+
+def test_an_empty_queue_has_nothing_to_cancel():
+    assert printer_on(OperatedQueue(jobs=0)).cancel_queued_jobs() == (0, 0)

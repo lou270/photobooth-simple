@@ -4,9 +4,11 @@ Reached from the booth itself, by a long press nobody stumbles on and a code
 when one is set, because that is where the operator is standing when something
 is wrong: with no laptop, and often because the network is the thing that
 failed. It shows one row per part of the booth - what libs/health.py makes of
-it - and holds the few things only someone at the booth can do: set the clock
-of a machine that has no internet, restart the application, switch the booth
-off properly rather than by its plug.
+it - with, on each row, what can be done about it from here: take a test
+photo, start the printer's queue again, play the lights. And it holds the few
+things only someone at the booth can do: set the clock of a machine that has
+no internet, restart the application, switch the booth off properly rather
+than by its plug.
 
 Everything asked of the hardware goes through the application and off the UI
 thread: a printer that does not answer must not freeze the screen that is there
@@ -30,9 +32,11 @@ from libs.i18n import t
 from libs.kivywidgets import make_icon_button, short_side
 from libs.screens.base import ColorScreen, HomeTimeoutMixin
 from libs.screens.names import ScreenNames
-from libs.screens.popups import ChoicePopup, ClockPopup, PinPopup, QRCodePopup, make_text_button
+from libs.screens.popups import (
+    ChoicePopup, ClockPopup, LogPopup, PinPopup, QRCodePopup, PhotoTestPopup, make_text_button,
+)
 from libs.screens.theme import (
-    CANCEL_COLOR, HOME_COLOR, HOME_PROGRESS_COLOR, ICON_HOME, ICON_STATUS_FAIL, ICON_STATUS_OFF,
+    CANCEL_COLOR, CONFIRM_COLOR, HOME_COLOR, HOME_PROGRESS_COLOR, ICON_HOME, ICON_STATUS_FAIL, ICON_STATUS_OFF,
     ICON_STATUS_OK, ICON_STATUS_WARN, ICON_TTF, SHARE_COLOR, STATUS_FAIL_COLOR, STATUS_OK_COLOR,
     STATUS_WARN_COLOR, STEPPER_COLOR, Timing, darken_rgba,
 )
@@ -40,6 +44,16 @@ from libs.screens.theme import (
 # The rows, in the order a booth is set up: what takes the photo, what prints
 # it, how guests reach it, where it is kept, then the rest.
 ROWS = ('camera', 'printer', 'network', 'storage', 'lights', 'system')
+
+# Every button a row may carry, in the order they sit. Which of them a row
+# shows at a given moment is libs/health.py's call: Check.actions.
+ROW_ACTIONS = {
+    'camera': ('test_photo', 'reconnect'),
+    'printer': ('retry_printer', 'clear_queue', 'test_page'),
+    'network': ('guest_qr',),
+    'lights': ('test_lights',),
+    'system': ('set_clock',),
+}
 
 FACT_SEPARATOR = '  ·  '
 
@@ -50,6 +64,8 @@ STATUS_ICONS = {
     health.OFF: ICON_STATUS_OFF,
 }
 MUTED_COLOR = (1, 1, 1, 0.62)
+# What a row says about an action under way: neither a state nor a problem.
+NOTE_COLOR = (1, 1, 1, 0.92)
 STATUS_COLORS = {
     health.OK: STATUS_OK_COLOR,
     health.WARN: STATUS_WARN_COLOR,
@@ -82,11 +98,17 @@ class ServiceRow(FloatLayout):
     Laid out in pixels from its own size rather than by nested layouts: the
     icon, the two lines and the buttons have to stay aligned from one row to
     the next whatever each row has to say.
+
+    `actions` is [(key, text, on_release)], every button the row may ever
+    carry; show() says which of them the state calls for.
     """
 
     def __init__(self, title, actions=(), **kwargs):
         super(ServiceRow, self).__init__(size_hint=(None, None), **kwargs)
         self.status = None
+        self.offered = ()
+        self._text = ''
+        self._note = None
 
         with self.canvas.before:
             self._plate_color = Color(*PLATE_COLOR)
@@ -100,26 +122,71 @@ class ServiceRow(FloatLayout):
         for widget in (self.icon, self.title, self.detail):
             self.add_widget(widget)
 
-        self.buttons = []
-        for text, on_release in actions:
+        self._buttons = {}
+        for key, text, on_release in actions:
             button = make_text_button(text, STEPPER_COLOR, on_release, font=detail_font)
             button.size_hint = (None, None)
-            self.buttons.append(button)
-            self.add_widget(button)
+            self._buttons[key] = button
 
         self.bind(pos=self._layout, size=self._layout)
         self.show(health.OFF, t('service.checking'))
 
-    def show(self, status, text):
+    @property
+    def buttons(self):
+        """The buttons on the row right now, left to right."""
+        return [self._buttons[key] for key in self.offered]
+
+    def show(self, status, text, actions=None):
+        """`actions` names the buttons this state calls for; None leaves them as they are."""
         self.status = status
-        color = STATUS_COLORS[status]
-        self.icon.text = STATUS_ICONS[status]
+        self._text = text
+        if actions is not None:
+            self._offer(actions)
+        self._render()
+
+    def _offer(self, keys):
+        offered = tuple(key for key in self._buttons if key in keys)
+        if offered == self.offered:
+            return
+        for key, button in self._buttons.items():
+            if key in offered and button.parent is None:
+                self.add_widget(button)
+            elif key not in offered and button.parent is not None:
+                self.remove_widget(button)
+        self.offered = offered
+
+    def show_note(self, text, status=None):
+        """Say what an action is doing, or did, in place of the state, until clear_note().
+
+        `status` is health.OK for one that went through, health.FAIL for one
+        that did not, None while it is under way.
+        """
+        self._note = (text, status)
+        self._render()
+
+    def clear_note(self):
+        self._note = None
+        self._render()
+
+    def set_busy(self, busy):
+        """No second press while an action of this row is under way."""
+        for button in self._buttons.values():
+            button.disabled = busy
+
+    def _render(self):
+        color = STATUS_COLORS[self.status]
+        self.icon.text = STATUS_ICONS[self.status]
         self.icon.color = color
-        self.detail.text = text
-        # Green says nothing an operator needs to read twice: a line is only
-        # coloured when it asks for something.
-        self.detail.color = color if status in (health.WARN, health.FAIL) else MUTED_COLOR
-        self._plate_color.rgba = PLATE_FAIL_COLOR if status == health.FAIL else PLATE_COLOR
+        self._plate_color.rgba = PLATE_FAIL_COLOR if self.status == health.FAIL else PLATE_COLOR
+        if self._note is not None:
+            text, outcome = self._note
+            self.detail.text = text
+            self.detail.color = {health.OK: STATUS_OK_COLOR, health.FAIL: STATUS_FAIL_COLOR}.get(outcome, NOTE_COLOR)
+        else:
+            self.detail.text = self._text
+            # Green says nothing an operator needs to read twice: a line is
+            # only coloured when it asks for something.
+            self.detail.color = color if self.status in (health.WARN, health.FAIL) else MUTED_COLOR
         # A longer line may need a second one, and the block is centred again.
         self._layout()
 
@@ -142,12 +209,12 @@ class ServiceRow(FloatLayout):
         for button in reversed(self.buttons):
             measure = CoreLabel(text=button.text, font_size=detail_font(), bold=True)
             measure.refresh()
-            button.size = (measure.texture.size[0] + short_side(0.07), button_height)
+            button.size = (measure.texture.size[0] + short_side(0.06), button_height)
             button.pos = (right - button.width, self.y + (self.height - button_height) / 2.0)
             right = button.x - short_side(0.014)
 
         left = self.icon.right + pad * 0.8
-        text_width = max(1, right - left - (pad * 0.4 if self.buttons else 0))
+        text_width = max(1, right - left - (pad * 0.4 if self.offered else 0))
         title_height = title_font() * 1.18
         self.title.font_size = title_font()
         self.detail.font_size = detail_font()
@@ -291,7 +358,7 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
     | (x) Printer   Out of paper ...     |
     | (v) Network   192.168.8.20 ...     |
     | ...                                |
-    | [Admin QR]      [Restart] [Off]    |
+    | [Admin QR] [Log]  [Restart] [Off]  |
     +------------------------------------+
     """
 
@@ -299,6 +366,9 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
     # CUPS and the camera are asked each time: often enough to see a refilled
     # printer come back, not so often that the camera is kept busy.
     REFRESH_SECONDS = 5
+    # How long a row keeps saying how an action went before it says how the
+    # part is doing again.
+    NOTE_SECONDS = 6
 
     def __init__(self, app, **kwargs):
         Logger.info('ServiceScreen: __init__().')
@@ -309,6 +379,7 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
         self._refreshing = False
         self._refresh_clock = None
         self._tick_clock = None
+        self._note_clocks = {}
         self.popup = None
 
         self.layout = FloatLayout()
@@ -336,19 +407,30 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
         )
         self.layout.add_widget(self.btn_home)
 
-        row_actions = {
-            'system': [(t('service.actions.set_clock'), self.clock_event)],
+        handlers = {
+            'test_photo': self.test_photo_event,
+            'reconnect': self.reconnect_event,
+            'retry_printer': self.retry_printer_event,
+            'clear_queue': self.clear_queue_event,
+            'test_page': self.test_page_event,
+            'guest_qr': self.guest_qr_event,
+            'test_lights': self.test_lights_event,
+            'set_clock': self.clock_event,
         }
         self.rows = {}
         for key in ROWS:
-            row = ServiceRow(t(f'service.rows.{key}'), actions=row_actions.get(key, ()))
+            actions = [(action, t(f'service.actions.{action}'), handlers[action])
+                       for action in ROW_ACTIONS.get(key, ())]
+            row = ServiceRow(t(f'service.rows.{key}'), actions=actions)
             self.rows[key] = row
             self.layout.add_widget(row)
 
         self.btn_admin_qr = make_text_button(t('service.actions.admin_qr'), SHARE_COLOR, self.admin_qr_event)
+        self.btn_log = make_text_button(t('service.actions.log'), STEPPER_COLOR, self.log_event)
         self.btn_restart = make_text_button(t('service.actions.restart_app'), HOME_COLOR, self.restart_event)
         self.btn_power = make_text_button(t('service.actions.power'), CANCEL_COLOR, self.power_event)
-        self.footer = (self.btn_admin_qr, self.btn_restart, self.btn_power)
+        # Left to right: what only shows something, then what leaves the booth.
+        self.footer = (self.btn_admin_qr, self.btn_log, self.btn_restart, self.btn_power)
         for button in self.footer:
             button.size_hint = (None, None)
             self.layout.add_widget(button)
@@ -407,21 +489,25 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
             measure.refresh()
             widths.append(measure.texture.size[0] + side * 0.09)
 
-        if sum(widths) + 2 * gap <= width - 2 * margin:
+        count = len(self.footer)
+        if sum(widths) + count * gap <= width - 2 * margin:
             # What leaves the booth on the right, under the thumb that came for
-            # it; what only shows a code on the left.
-            self.btn_admin_qr.size = (widths[0], button_height)
-            self.btn_admin_qr.pos = (margin, y)
+            # it; what only shows something on the left.
+            x = margin
+            for button, button_width in zip(self.footer[:2], widths[:2]):
+                button.size = (button_width, button_height)
+                button.pos = (x, y)
+                x += button_width + gap
             x = width - margin
-            for button, button_width in ((self.btn_power, widths[2]), (self.btn_restart, widths[1])):
+            for button, button_width in reversed(list(zip(self.footer[2:], widths[2:]))):
                 button.size = (button_width, button_height)
                 x -= button_width
                 button.pos = (x, y)
                 x -= gap
         else:
-            # A panel stood upright: three equal buttons, their words on two
-            # lines where they have to be.
-            button_width = (width - 2 * margin - 2 * gap) / 3.0
+            # A panel stood upright: equal buttons, their words on two lines
+            # where they have to be.
+            button_width = (width - 2 * margin - (count - 1) * gap) / count
             for index, button in enumerate(self.footer):
                 button.size = (button_width, button_height)
                 button.pos = (margin + index * (button_width + gap), y)
@@ -432,15 +518,18 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
         Logger.info('ServiceScreen: on_entry().')
         self._back = kwargs.get('back')
         for row in self.rows.values():
+            row.clear_note()
+            row.set_busy(False)
             row.show(health.OFF, t('service.checking'))
         self._update_clock()
         self._tick_clock = Clock.schedule_interval(self._update_clock, 1)
         self._refresh()
         self._refresh_clock = Clock.schedule_interval(self._refresh, self.REFRESH_SECONDS)
         self._start_home_timeout()
-        # Drawn ahead, like the welcome screen's codes: built on demand, the
+        # Drawn ahead, like the welcome screen's codes: built on demand, a
         # code would come up blank the first time it is asked for.
         QRCodePopup.preload_steps(self._admin_invitation()[0])
+        QRCodePopup.preload_steps(self._guest_invitation()[0])
 
     def _admin_invitation(self):
         """(steps, title, hint) for the codes that lead a phone to the admin pages."""
@@ -450,6 +539,10 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
             hint = t('service.admin_qr.closed')
         return steps, title, hint
 
+    def _guest_invitation(self):
+        """(steps, title, hint) for the codes guests are shown: the evening's gallery."""
+        return self.app.get_qr_invitation(self.app.get_public_url('/'))
+
     def on_exit(self, kwargs={}):
         Logger.info('ServiceScreen: on_exit().')
         self._stop_home_timeout()
@@ -458,6 +551,9 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
             if clock is not None:
                 Clock.unschedule(clock)
                 setattr(self, name, None)
+        for clock in self._note_clocks.values():
+            Clock.unschedule(clock)
+        self._note_clocks = {}
         self._close_popup()
 
     def on_touch_down(self, touch):
@@ -508,7 +604,7 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
         for check in checks or ():
             row = self.rows.get(check.key)
             if row is not None:
-                row.show(check.status, word_facts(check.facts))
+                row.show(check.status, word_facts(check.facts), actions=check.actions)
 
     # --- popups ---------------------------------------------------------------
 
@@ -519,8 +615,115 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
 
     def _close_popup(self):
         popup, self.popup = self.popup, None
-        if popup is not None and popup.parent is not None:
+        if popup is None:
+            return
+        # Whatever it left running: a held button, the camera's live image.
+        release = getattr(popup, 'release', None)
+        if release is not None:
+            release()
+        if popup.parent is not None:
             self.remove_widget(popup)
+
+    # --- what the rows' buttons do --------------------------------------------
+
+    def _say(self, row_key, text, outcome=None):
+        """Put a note on a row; one that tells how an action went leaves by itself."""
+        clock = self._note_clocks.pop(row_key, None)
+        if clock is not None:
+            Clock.unschedule(clock)
+        row = self.rows[row_key]
+        row.show_note(text, outcome)
+        if outcome is not None:
+            self._note_clocks[row_key] = Clock.schedule_once(lambda dt: row.clear_note(), self.NOTE_SECONDS)
+
+    def _act(self, row_key, working, start, outcome):
+        """Run one of the application's actions for a row, and say how it went.
+
+        `start(on_done)` begins it; `outcome(ok, value)` words what on_done
+        was given, as (text, went through).
+        """
+        row = self.rows[row_key]
+        row.set_busy(True)
+        self._say(row_key, working)
+
+        def done(ok, value=None):
+            row.set_busy(False)
+            text, went_through = outcome(ok, value)
+            self._say(row_key, text, health.OK if went_through else health.FAIL)
+            self._refresh()
+
+        start(done)
+
+    def _confirm(self, name, on_confirm, color=CANCEL_COLOR):
+        """Ask before an action that costs something: the words are under service.<name>."""
+        self._open_popup(ChoicePopup(
+            t(f'service.{name}.title'),
+            t(f'service.{name}.message'),
+            [
+                (t(f'service.{name}.cancel'), STEPPER_COLOR, None),
+                (t(f'service.{name}.confirm'), color, lambda popup: (self._close_popup(), on_confirm())),
+            ],
+            on_dismiss=self._close_popup,
+        ))
+
+    def test_photo_event(self, obj):
+        Logger.info('ServiceScreen: test_photo_event().')
+        self._open_popup(PhotoTestPopup(self.app, on_dismiss=self._close_popup))
+
+    def reconnect_event(self, obj):
+        Logger.info('ServiceScreen: reconnect_event().')
+
+        def outcome(ok, reconnected):
+            if not ok:
+                return t('service.notes.reconnect_failed'), False
+            if not reconnected:
+                # The camera would not be let go of: the application restarts.
+                return t('service.notes.reconnect_restarts'), False
+            return t('service.notes.reconnected'), True
+
+        self._act('camera', t('service.notes.reconnecting'), self.app.reconnect_camera, outcome)
+
+    def retry_printer_event(self, obj):
+        Logger.info('ServiceScreen: retry_printer_event().')
+        self._act('printer', t('service.notes.retrying'), self.app.retry_printer,
+                  lambda ok, value: (t('service.notes.retried' if ok else 'service.notes.retry_failed'), ok))
+
+    def clear_queue_event(self, obj):
+        Logger.info('ServiceScreen: clear_queue_event().')
+
+        def outcome(ok, counts):
+            if not ok:
+                return t('service.notes.clear_failed'), False
+            cancelled, refused = counts
+            if refused:
+                return t('service.notes.clear_refused', count=refused), False
+            if cancelled == 1:
+                return t('service.notes.cleared_one'), True
+            return t('service.notes.cleared_many', count=cancelled), True
+
+        self._confirm('clear_queue', lambda: self._act(
+            'printer', t('service.notes.clearing'), self.app.clear_print_queue, outcome))
+
+    def test_page_event(self, obj):
+        Logger.info('ServiceScreen: test_page_event().')
+        self._confirm('test_page', lambda: self._act(
+            'printer', t('service.notes.sending_test_page'), self.app.print_test_page,
+            lambda ok, value: (t('service.notes.test_page_sent' if ok else 'service.notes.test_page_failed'), ok),
+        ), color=CONFIRM_COLOR)
+
+    def test_lights_event(self, obj):
+        Logger.info('ServiceScreen: test_lights_event().')
+        self._act('lights', t('service.notes.testing_lights'), self.app.test_lights,
+                  lambda ok, value: (t('service.notes.lights_tested' if ok else 'service.notes.lights_failed'), ok))
+
+    def guest_qr_event(self, obj):
+        Logger.info('ServiceScreen: guest_qr_event().')
+        steps, title, hint = self._guest_invitation()
+        self._open_popup(QRCodePopup(steps, on_dismiss=self._close_popup, title=title, hint=hint))
+
+    def log_event(self, obj):
+        Logger.info('ServiceScreen: log_event().')
+        self._open_popup(LogPopup(self.app.get_recent_problems(), on_dismiss=self._close_popup))
 
     def admin_qr_event(self, obj):
         Logger.info('ServiceScreen: admin_qr_event().')
