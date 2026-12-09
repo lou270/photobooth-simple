@@ -277,6 +277,11 @@ DISK_MAX_USED_PERCENT = 90.0
 # the printer chosen from those it finds as 'photobooth', and sets it here.
 PRINTER = photobooth
 
+# If set to False, the booth offers no printing, as with PRINTER = None, but
+# keeps the queue's name above: the switch for an evening without paper, and
+# the one the booth's own service screen flips.
+PRINTING = True
+
 # Maximum number of prints allowed (None for unlimited)
 MAX_PRINTS = None
 

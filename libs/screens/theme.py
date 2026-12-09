@@ -88,6 +88,13 @@ STATUS_OK_COLOR = hex_to_rgba('#86d9a4')
 STATUS_WARN_COLOR = hex_to_rgba('#f3c969')
 STATUS_FAIL_COLOR = hex_to_rgba('#ff9d94')
 
+# The service screen's rows, its state and its settings alike: a plate barely
+# lighter than the background, a bold title over a muted line.
+ROW_PLATE_COLOR = (1, 1, 1, 0.07)
+ROW_MUTED_COLOR = (1, 1, 1, 0.62)
+def ROW_TITLE_FONT():  return min(Window.size) * 0.034
+def ROW_DETAIL_FONT(): return min(Window.size) * 0.0275
+
 # Icons
 ICON_TTF = './assets/fonts/hugeicons.ttf' # https://hugeicons.com/free-icon-font and https://hugeicons.com/icons?style=Stroke&type=Rounded
 ICON_TOUCH = '\u3d3e'
@@ -116,3 +123,7 @@ ICON_STATUS_OFF = '\u43ae'
 ICON_ERASE = '\u3b6a'
 ICON_QR_SQUARE = '\u45b6'
 ICON_RESTART = '\u4632'
+ICON_CAMERA = '\u3d2d'
+ICON_GUESTS = '\u49d7'
+ICON_BULB = '\u3cd1'
+ICON_SCREEN = '\u3e59'

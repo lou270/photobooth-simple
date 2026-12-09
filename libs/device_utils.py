@@ -1145,15 +1145,22 @@ class DeviceUtils:
 
     def __init__(self, printer_name=None, picamera2_port=0, cv2_port=-1, zoom=None,
                  dslr_liveview_params=None, dslr_capture_params=None, dslr_hot_pixel_filter=False,
-                 camera_backend='auto'):
+                 camera_backend='auto', printing=True):
         self._zoom = zoom
         backend = (camera_backend or 'auto').strip().lower()
 
-        try:
-            self._printer = CupsPrinter(printer_name)
-        except Exception as e:
-            Logger.warning('DeviceUtils: printer initialization failed: %s', e)
+        if not printing:
+            # Not even looked for: a booth told not to print used to pick up
+            # CUPS's default queue all the same, since no name means "the
+            # default one" to CupsPrinter, and offered prints nobody wanted.
+            Logger.info('DeviceUtils: printing is switched off, no print queue opened')
             self._printer = None
+        else:
+            try:
+                self._printer = CupsPrinter(printer_name)
+            except Exception as e:
+                Logger.warning('DeviceUtils: printer initialization failed: %s', e)
+                self._printer = None
 
         if backend == 'fake':
             Logger.warning('DeviceUtils: CAMERA=fake, running without any capture hardware')

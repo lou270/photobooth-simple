@@ -154,3 +154,25 @@ def test_a_job_of_three_copies_counts_three_prints(tmp_path):
 
     store.track_print(1)
     assert store.can_print() is False
+
+
+def test_the_print_count_starts_again_from_zero_and_the_rest_stays(store):
+    """A new roll of paper: the quota counts from it, the evening's photos are kept."""
+    store.track_session('20261208_214207', 4)
+    store.track_print(3)
+
+    store.reset_prints()
+
+    stats = store.load()
+    assert stats['prints'] == 0 and stats['last_print_date'] is None
+    assert stats['photos_taken'] == 4 and stats['sessions'] == ['20261208_214207']
+
+
+def test_a_quota_reached_is_lifted_by_counting_from_zero(tmp_path):
+    store = StatsStore(str(tmp_path / '.stats.json'), max_prints=2)
+    store.track_print(2)
+    assert not store.can_print()
+
+    store.reset_prints()
+
+    assert store.can_print()

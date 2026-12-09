@@ -288,3 +288,169 @@ def test_the_application_hands_the_screen_its_latest_problems(monkeypatch):
 
     assert PhotoboothApp.__new__(PhotoboothApp).get_recent_problems(limit=12) == ['entry']
     assert asked == [12]
+
+
+# --- settings changed at the booth ---------------------------------------------
+
+import libs.config as config_module
+from libs import health, rotation_trial
+from libs.booth_settings import BoothSettings
+
+EXAMPLE = (Path(__file__).resolve().parents[1] / 'config.ini.example').read_text(encoding='utf-8')
+
+
+@pytest.fixture
+def configured(tmp_path, monkeypatch):
+    """A booth whose config.ini and orientation trial live in tmp_path."""
+    path = tmp_path / 'config.ini'
+    path.write_text(EXAMPLE, encoding='utf-8')
+    monkeypatch.setattr(config_module, 'CONFIG_PATH', path)
+    monkeypatch.setattr(rotation_trial, 'MARKER', tmp_path / '.rotation_trial')
+    app = booth(tmp_path)
+    app.LANGUAGE = 'en'
+    app.WEB_PORT = 80
+    app._printer_page_sizes = [('w288h432', '4x6'), ('w288h432-div2', '4x3*2'), ('w324h576', '4.5x8')]
+    app.restarts = 0
+    app.request_restart = lambda: setattr(app, 'restarts', app.restarts + 1)
+    return app, path
+
+
+def test_the_settings_are_read_from_config_ini_as_it_is_now(configured, monkeypatch):
+    app, path = configured
+    monkeypatch.setattr(health, 'list_addresses', lambda: [])
+    path.write_text(EXAMPLE.replace('COUNTDOWN = 5', 'COUNTDOWN = 8'), encoding='utf-8')
+
+    assert app.get_booth_settings().get('Capture', 'COUNTDOWN').value == '8'
+
+
+def test_the_qr_address_is_offered_among_the_booths_own_with_how_each_is_reached(configured, monkeypatch):
+    app, _path = configured
+    app.WEB_PORT = 8080
+    monkeypatch.setattr(health, 'list_addresses', lambda: [('eth0', '192.168.8.20'), ('wlan0', '10.42.0.1')])
+
+    url = app.get_booth_settings().get('Remote', 'REMOTE_URL')
+
+    assert [(choice.value, choice.note) for choice in url.choices[1:]] == [
+        ('192.168.8.20:8080', 'by cable'),
+        ('10.42.0.1:8080', 'debug hotspot, guests never reach it'),
+    ]
+
+
+def test_the_paper_is_offered_among_the_sheets_of_the_printers_sizes(configured, monkeypatch):
+    app, _path = configured
+    monkeypatch.setattr(health, 'list_addresses', lambda: [])
+
+    media = app.get_booth_settings().get('Print', 'PRINTER_MEDIA')
+
+    assert [choice.value for choice in media.choices] == ['None', '4x6', '4.5x8']
+
+
+def test_saving_writes_config_ini_and_nothing_is_left_waiting(configured):
+    app, path = configured
+    settings = BoothSettings(EXAMPLE, 'en')
+    settings.get('Capture', 'COUNTDOWN').step(+1)
+
+    app.save_booth_settings(settings)
+
+    assert 'COUNTDOWN = 6' in path.read_text(encoding='utf-8').splitlines()
+    assert settings.changed() == []
+    assert rotation_trial.pending() is None, 'no orientation changed, nothing on trial'
+
+
+def test_a_new_orientation_is_saved_on_trial(configured):
+    app, path = configured
+    settings = BoothSettings(EXAMPLE, 'en')
+    settings.get('Global', 'ROTATION').step(+1)
+
+    app.save_booth_settings(settings)
+
+    assert 'ROTATION = 90' in path.read_text(encoding='utf-8').splitlines()
+    assert rotation_trial.pending() == '0'
+
+
+def test_resetting_the_print_count_goes_to_the_stats(configured):
+    app, _path = configured
+    reset = []
+    app.stats_store = SimpleNamespace(reset_prints=lambda: reset.append(1))
+
+    app.reset_print_counter()
+
+    assert reset == [1]
+
+
+def on_trial(app, path):
+    path.write_text(EXAMPLE.replace('ROTATION = 0', 'ROTATION = 90'), encoding='utf-8')
+    rotation_trial.begin('0')
+    app._offer_rotation_trial()
+    from kivy.core.window import Window
+    popup = Window.children[0]
+    return popup
+
+
+def test_an_orientation_on_trial_is_asked_about_after_the_restart(configured):
+    app, path = configured
+
+    popup = on_trial(app, path)
+
+    assert popup.buttons and popup.status.text.endswith('20 s')
+    popup.buttons[-1].dispatch('on_release')
+
+
+def test_an_orientation_kept_stays_and_the_trial_ends(configured):
+    app, path = configured
+    popup = on_trial(app, path)
+
+    popup.buttons[-1].dispatch('on_release')
+
+    assert rotation_trial.pending() is None
+    assert 'ROTATION = 90' in path.read_text(encoding='utf-8').splitlines()
+    assert app.restarts == 0 and popup.parent is None
+
+
+def test_an_orientation_refused_goes_back_and_restarts(configured):
+    app, path = configured
+    popup = on_trial(app, path)
+
+    popup.buttons[0].dispatch('on_release')
+
+    assert rotation_trial.pending() is None
+    assert 'ROTATION = 0' in path.read_text(encoding='utf-8').splitlines()
+    assert app.restarts == 1
+
+
+def test_an_orientation_nobody_answers_for_goes_back_by_itself(configured, monkeypatch):
+    """A booth turned the wrong way may be one nobody can read any more."""
+    monkeypatch.setattr(rotation_trial, 'SECONDS', 1)
+    app, path = configured
+    popup = on_trial(app, path)
+
+    assert wait_for(lambda: app.restarts == 1, seconds=4)
+    assert 'ROTATION = 0' in path.read_text(encoding='utf-8').splitlines()
+    assert popup.parent is None
+
+
+def test_no_trial_no_question(configured):
+    app, _path = configured
+    from kivy.core.window import Window
+    before = list(Window.children)
+
+    app._offer_rotation_trial()
+
+    assert list(Window.children) == before
+
+
+# --- printing switched off -----------------------------------------------------
+
+def test_a_booth_told_not_to_print_opens_no_print_queue(monkeypatch):
+    import photoboothapp
+    built = {}
+    monkeypatch.setattr(photoboothapp, 'DeviceUtils', lambda **kwargs: built.update(kwargs))
+    app = PhotoboothApp.__new__(PhotoboothApp)
+    app.PRINTER = None
+    app.CALIBRATION = app._dslr_liveview_params = app._dslr_capture_params = None
+    app.DSLR_HOT_PIXEL_FILTER = False
+    app.CAMERA_BACKEND = 'fake'
+
+    app._build_devices()
+
+    assert built['printing'] is False, "no name is not CUPS's default queue"

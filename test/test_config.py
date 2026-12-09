@@ -604,3 +604,10 @@ def test_the_service_screen_closes_itself_no_sooner_than_its_floor(tmp_path, mon
         SERVICE_IDLE_SECONDS = 1
     """)
     assert config.get_timings()['service_home'] == config_module.TIMING_OPTIONS['service_home'][1]
+
+
+def test_printing_is_on_unless_switched_off(tmp_path, monkeypatch):
+    assert write_config(tmp_path, monkeypatch, '[Print]\nPRINTER = photobooth\n').get_printing() is True
+    config = write_config(tmp_path, monkeypatch, '[Print]\nPRINTER = photobooth\nPRINTING = False\n')
+    assert config.get_printing() is False
+    assert config.get_printer() == 'photobooth', 'switching printing off keeps the queue name'

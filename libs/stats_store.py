@@ -97,6 +97,19 @@ class StatsStore:
     def reset(self):
         self.save(self.get_default_stats())
 
+    def reset_prints(self):
+        """Start the print count again from zero, and leave the rest alone.
+
+        For a new roll of paper, or the evening after a rehearsal: MAX_PRINTS
+        is counted against this number, and reset() would take the sessions
+        and the photo count with it.
+        """
+        def change(stats):
+            stats['prints'] = 0
+            stats['last_print_date'] = None
+
+        self._mutate(change)
+
     def track_event(self, event_type):
         fields = {
             'print': ('prints', 'last_print_date'),

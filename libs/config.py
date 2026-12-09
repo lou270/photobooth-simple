@@ -463,6 +463,11 @@ class Config:
         printer = self._get_string(('Print', 'Picture'), 'PRINTER', fallback='None')
         return printer if printer != 'None' else None
 
+    def get_printing(self):
+        """Whether the booth prints at all. False switches printing off and
+        leaves PRINTER alone, so switching it back on needs no queue name."""
+        return self._get_boolean(('Print',), 'PRINTING', fallback=True)
+
     def get_max_prints(self):
         max_prints = self._get_string(('Print', 'Picture'), 'MAX_PRINTS', fallback='None').strip()
         if not max_prints or max_prints.upper() == 'NONE':

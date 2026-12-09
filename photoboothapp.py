@@ -41,16 +41,19 @@ from kivy.core.window import Window
 from kivy.logger import Logger
 from kivy.uix.screenmanager import FadeTransition
 
+import libs.config as config_module
 from libs.config import is_valid_service_pin, load_config
 from libs.core import ProcessRunner, SessionStorage
 from libs.device_utils import CupsPrinter, DeviceUtils
 from libs.file_utils import FileUtils
 from libs.imaging import DEFAULT_FILTER, apply_filter, apply_filter_to_file
-from libs import event, health, i18n, problem_log, system_control, touch_source
+from libs import booth_settings, event, health, i18n, print_sizes, problem_log, rotation_trial, system_control, touch_source
 from libs.login_throttle import LoginThrottle
 from libs.net_utils import build_url, build_wifi_payload
 from libs.screens import LoadingScreen, ScreenMgr
-from libs.screens.theme import ICON_ERROR_TRIGGER, set_background_color
+from libs.screens.popups import ChoicePopup
+from libs.screens.theme import CONFIRM_COLOR, ICON_ERROR_TRIGGER, STEPPER_COLOR, set_background_color
+from libs.webserver import config_form
 from libs.hardware.chevrons import NullChevrons, create_chevrons
 from libs.hardware.led import NullLed, create_led
 from libs.remote_store import RemoteStore
@@ -161,7 +164,11 @@ class PhotoboothApp(App):
         self.PRINTER_WAIT_TIMEOUT = config.get_printer_wait_timeout()
         self.USB_EXPORT = config.get_usb_export_enabled()
         self.USB_MIN_FREE_GB = config.get_usb_min_free_gb()
-        self.PRINTER = config.get_printer()
+        # PRINTING = False switches printing off and keeps the queue's name:
+        # everything else reads PRINTER, which is then None as if none was set.
+        self.PRINTER_QUEUE = config.get_printer()
+        self.PRINTING = config.get_printing()
+        self.PRINTER = self.PRINTER_QUEUE if self.PRINTING else None
         self.MAX_PRINTS = config.get_max_prints()
         self.MAX_COPIES = config.get_max_copies()
         self.COLLAGE_DPI = config.get_collage_dpi()
@@ -212,6 +219,9 @@ class PhotoboothApp(App):
         self._templates_lock = threading.Lock()
         self._templates_generation = 0
         self._pending_print_formats = None
+        # The printer's page sizes as its driver lists them, read with the
+        # templates: what PRINTER_MEDIA is chosen among at the booth.
+        self._printer_page_sizes = []
         # Every sheet sent to the printer and not yet out of it. The printing
         # screen only waits for the first, so these outlive it.
         self._queued_print_jobs = []
@@ -316,15 +326,20 @@ class PhotoboothApp(App):
             self.request_restart,
         )
 
-    def _open_devices(self):
-        self.devices = DeviceUtils(
+    def _build_devices(self):
+        return DeviceUtils(
             printer_name=self.PRINTER,
+            # No queue named, no printing: "None to disable", as config.ini says.
+            printing=bool(self.PRINTER),
             zoom=self.CALIBRATION,
             dslr_liveview_params=self._dslr_liveview_params,
             dslr_capture_params=self._dslr_capture_params,
             dslr_hot_pixel_filter=self.DSLR_HOT_PIXEL_FILTER,
             camera_backend=self.CAMERA_BACKEND,
         )
+
+    def _open_devices(self):
+        self.devices = self._build_devices()
         # Here and not in reset_devices(): the devices are rebuilt after every
         # failed shot, and a print still waiting for paper is not forgotten.
         self.devices.cancel_stale_print_jobs()
@@ -338,6 +353,7 @@ class PhotoboothApp(App):
         """The templates on disk, each laid out on the page the printer's driver gives it."""
         formats = load_templates('templates', text_values=self.get_text_values, dpi=self.COLLAGE_DPI)
         pages = self.devices.get_printer_pages() if self.devices else {}
+        self._printer_page_sizes = [(name, page.get('label', '')) for name, page in pages.items()]
         for print_format in formats:
             print_format.set_printer_page(pages.get(print_format.get_print_params().get('PageSize')), self.CUT_OFFSET)
         return formats
@@ -499,6 +515,66 @@ class PhotoboothApp(App):
         # Once, with what the screen was asked to show. A full disk at startup
         # entered the error screen twice, bare then with its message.
         self.sm.current_screen.on_entry(self._requested_kwargs or {})
+        self._offer_rotation_trial()
+
+    # --- an orientation on trial ---------------------------------------------
+
+    def _offer_rotation_trial(self):
+        """Ask whether to keep the orientation the service screen just set.
+
+        Over every screen, and going back to the previous one by itself once
+        rotation_trial.SECONDS pass unanswered: see libs/rotation_trial.py.
+        """
+        previous = rotation_trial.pending()
+        if previous is None:
+            return
+        Logger.info('PhotoboothApp: orientation on trial, %s if not kept', previous)
+        state = {'left': rotation_trial.SECONDS, 'clock': None}
+        popup = ChoicePopup(
+            i18n.t('service.rotation.title'),
+            i18n.t('service.rotation.message'),
+            [
+                (i18n.t('service.rotation.revert'), STEPPER_COLOR, lambda popup: answer(False)),
+                (i18n.t('service.rotation.keep'), CONFIRM_COLOR, lambda popup: answer(True)),
+            ],
+        )
+
+        def tick(dt):
+            if state['left'] <= 0:
+                answer(False)
+                return False
+            popup.status.text = i18n.t('service.rotation.countdown', seconds=state['left'])
+            state['left'] -= 1
+
+        def answer(keep):
+            if state['clock'] is None:
+                return
+            Clock.unschedule(state['clock'])
+            state['clock'] = None
+            if popup.parent is not None:
+                popup.parent.remove_widget(popup)
+            if keep:
+                Logger.info('PhotoboothApp: new orientation kept')
+                rotation_trial.end()
+            else:
+                self._revert_rotation(previous)
+
+        Window.add_widget(popup)
+        tick(0)
+        state['clock'] = Clock.schedule_interval(tick, 1)
+
+    def _revert_rotation(self, previous):
+        """Write the orientation back to the one before the trial, and restart into it."""
+        Logger.warning('PhotoboothApp: new orientation not kept, going back to %s', previous)
+        try:
+            content = self._read_config_text()
+            FileUtils.write_text(config_module.CONFIG_PATH,
+                                 config_form.apply_updates(content, {('Global', 'ROTATION'): previous}))
+        except Exception as exc:
+            Logger.error('PhotoboothApp: could not put the orientation back: %s', exc)
+            return
+        rotation_trial.end()
+        self.request_restart()
 
     def on_stop(self):
         self._log_runtime_snapshot('shutdown')
@@ -599,7 +675,7 @@ class PhotoboothApp(App):
 
     def _printer_health(self):
         if not self.PRINTER:
-            return health.check_printer(None)
+            return health.check_printer(None, switched_off=bool(self.PRINTER_QUEUE))
         info = self.devices.describe_printer()
         missing = None
         if info is None:
@@ -777,6 +853,57 @@ class PhotoboothApp(App):
                 self.chevrons.idle()
 
         self._run_service_action('test_lights', work, on_done)
+
+    # --- settings changed at the booth ---------------------------------------
+
+    def _read_config_text(self):
+        return Path(config_module.CONFIG_PATH).read_text(encoding='utf-8')
+
+    def _address_choices(self):
+        """Every address of the booth a phone may be sent to, with the way it is reached."""
+        port = '' if int(self.WEB_PORT) == 80 else f':{self.WEB_PORT}'
+        choices = []
+        for name, address in health.list_addresses():
+            kind = 'hotspot' if address == health.HOTSPOT_ADDRESS else health.interface_kind(name)
+            note = i18n.t(f'service.settings.address.{kind}') if kind else name
+            choices.append((f'{address}{port}', f'{address}{port}', note))
+        return choices
+
+    def get_booth_settings(self):
+        """The settings the service screen offers, as config.ini holds them now.
+
+        Read from the file each time the tab opens: the admin page may have
+        changed it since the booth started. Raises when it cannot be read.
+        """
+        choices = {
+            ('Remote', 'REMOTE_URL'): self._address_choices(),
+            ('Print', 'PRINTER_MEDIA'): [(size, size) for size in print_sizes.media_sizes(self._printer_page_sizes)],
+        }
+        return booth_settings.BoothSettings(self._read_config_text(), self.LANGUAGE, choices)
+
+    def save_booth_settings(self, settings):
+        """Write the changes waiting in `settings` to config.ini; raises when it cannot.
+
+        Onto the file as it is now, so what the admin page saved meanwhile is
+        kept. A new orientation is put on trial: see libs/rotation_trial.py.
+        Taken into account at the next start, which the caller asks for.
+        """
+        changed = settings.changed()
+        if not changed:
+            return
+        content = settings.apply_to(self._read_config_text())
+        FileUtils.write_text(config_module.CONFIG_PATH, content)
+        rotation = settings.get('Global', 'ROTATION')
+        if rotation.changed:
+            rotation_trial.begin(rotation.saved)
+        Logger.info('PhotoboothApp: settings changed at the booth: %s',
+                    ', '.join(f'{section}.{option}' for section, option in (setting.key for setting in changed)))
+        settings.mark_saved()
+
+    def reset_print_counter(self):
+        """Count the prints from zero again: a new roll, or the evening after a rehearsal."""
+        self.stats_store.reset_prints()
+        Logger.info('PhotoboothApp: print count reset from the service screen')
 
     def get_recent_problems(self, limit=40):
         """The booth's latest warnings and errors, newest first: see libs/problem_log.py."""
@@ -1348,14 +1475,7 @@ class PhotoboothApp(App):
         except Exception as exc:
             Logger.warning('PhotoboothApp: device close during reset failed: %s', exc)
 
-        self.devices = DeviceUtils(
-            printer_name=self.PRINTER,
-            zoom=self.CALIBRATION,
-            dslr_liveview_params=self._dslr_liveview_params,
-            dslr_capture_params=self._dslr_capture_params,
-            dslr_hot_pixel_filter=self.DSLR_HOT_PIXEL_FILTER,
-            camera_backend=self.CAMERA_BACKEND,
-        )
+        self.devices = self._build_devices()
         self._log_runtime_snapshot('devices_reset')
         return True
 

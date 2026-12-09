@@ -983,3 +983,18 @@ def test_cups_finished_or_vanished_jobs_are_not_waited_for(monkeypatch):
     printer = cups_queue({7: 9, 8: 7, 9: 8}, {'printer-state': 5, 'printer-state-reasons': ['media-empty-error']}, monkeypatch)
 
     assert printer.get_queue_problem([7, 8, 9, 10]) == ([], None)
+
+
+def test_devices_told_not_to_print_do_not_even_look_for_a_queue(monkeypatch):
+    """No queue name used to mean CUPS's default one, which install.sh sets."""
+    import libs.device_utils as device_utils
+
+    def looked(*args, **kwargs):
+        raise AssertionError('the print queue was looked for')
+
+    monkeypatch.setattr(device_utils, 'CupsPrinter', looked)
+
+    devices = device_utils.DeviceUtils(camera_backend='fake', printing=False)
+
+    assert not devices.has_printer()
+    assert devices.describe_printer() is None

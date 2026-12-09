@@ -167,14 +167,18 @@ def print_queue_problem(name):
     return None, printers[name].get('printer-state-message') or ''
 
 
-def check_printer(configured, info=None, missing=None, prints=None):
+def check_printer(configured, info=None, missing=None, prints=None, switched_off=False):
     """`configured` is PRINTER from config.ini, `info` the queue's describe().
 
     `info` is None when the booth found no queue at startup; `missing` is then
     the code print_queue_problem() gave. `prints` is the evening's count and
-    quota, as StatsStore.get_print_limit_info() returns them.
+    quota, as StatsStore.get_print_limit_info() returns them. `switched_off`
+    when PRINTING = False is what keeps a named queue from being used.
     """
     row = _Row('printer')
+    if switched_off:
+        row.say('printer.switched_off')
+        return row.done(OFF)
     if not configured:
         row.say('printer.disabled')
         return row.done(OFF)
@@ -248,7 +252,8 @@ def list_addresses():
     return addresses
 
 
-def _interface_kind(name):
+def interface_kind(name):
+    """'cable' or 'wifi' for an interface name, None when it does not say."""
     name = name.lower()
     if name.startswith(('eth', 'en')):
         return 'cable'
@@ -289,7 +294,7 @@ def check_network(url, addresses, web_running, guests_need_it=False, fixed=False
         else:
             row.say('network.address', address=shown)
     else:
-        kind = next((_interface_kind(name) for name, address in addresses if address == host), None)
+        kind = next((interface_kind(name) for name, address in addresses if address == host), None)
         row.say(f'network.address_{kind}' if kind else 'network.address', address=shown)
 
     if on_hotspot and host != HOTSPOT_ADDRESS:

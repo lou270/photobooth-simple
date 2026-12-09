@@ -234,3 +234,20 @@ def test_a_4x3_drawn_lying_down_is_turned_onto_its_print():
     layout = sheet_layout('w288h216', read_ppd(QW410_GEOMETRY)['w288h216'], 1, (1200, 900), 20)
 
     assert layout['rotate'] is True
+
+
+def test_the_media_a_printer_takes_are_the_sheets_its_sizes_are_cut_from():
+    """What PRINTER_MEDIA is picked among at the booth, which has no keyboard."""
+    from libs.print_sizes import media_sizes, parse_media
+
+    sizes = media_sizes(FALLBACK_PAGE_SIZES)
+
+    assert sizes == ['3x4', '4x4', '4x6', '4x8', '4.5x4.5', '4.5x6', '4.5x8']
+    assert all(parse_media(size) for size in sizes), 'each reads back as config.ini takes it'
+
+
+def test_a_printer_without_sizes_takes_no_media():
+    from libs.print_sizes import media_sizes
+
+    assert media_sizes([]) == []
+    assert media_sizes([('Custom.4x6in', 'Custom')]) == []

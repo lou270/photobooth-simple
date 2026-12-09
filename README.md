@@ -60,7 +60,8 @@ with no hardware at all for development.
   state of the camera, the printer, the network, the storage and the lights,
   with what can be done about each beside it - a test photo, the print queue
   started again or emptied, a test page, the lights played - then the latest
-  errors, the clock, restart and switch off.
+  errors, the clock, restart and switch off. A second tab changes the settings
+  an evening calls for with a finger: exposure, printing, guests, lights.
 - **Template editor:** a browser-based layout designer with levels, images, shapes,
   photo slots and variable texts, sized from the printer's own driver.
 - **Dressed for each event:** welcome title, subtitle, lettering, background
@@ -251,7 +252,9 @@ Everything is in `config.ini`, created by the installer from
 The admin page edits the same file through a form that shows each option's
 default and its name in the file, and keeps the comments of a hand-edited file.
 Settings are read when the booth starts: **Save and restart the booth** at the
-bottom of the form applies them.
+bottom of the form applies them. The few an evening calls for at the booth are
+also on the service screen's [Settings tab](#the-settings-tab), with no
+keyboard.
 
 A missing option takes its default, and an invalid value is logged and replaced
 by its default rather than stopping the booth.
@@ -262,7 +265,7 @@ by its default rather than stopping the booth.
 | `[Event]` | `WELCOME_TITLE`, `WELCOME_SUBTITLE`, `WELCOME_FONT`, `BACKGROUND_COLOR`, `EVENT_NAME`, `DATE_FORMAT` - see [Dressing the booth](#dressing-the-booth-for-an-event) |
 | `[Slideshow]` | `SLIDESHOW`, `SLIDESHOW_IDLE_SECONDS`, `SLIDESHOW_PHOTO_SECONDS` |
 | `[Capture]` | `CAMERA`, `COUNTDOWN`, `FILTERS`, `CALIBRATION`, `DSLR_HOT_PIXEL_FILTER`, the blur behind the preview and the photos |
-| `[Print]` | `PRINTER` (CUPS queue, `None` for no printer), `MAX_PRINTS` (quota for the evening), `MAX_COPIES`, `COLLAGE_DPI`, `CUT_OFFSET`, `PRINTER_MEDIA` (media loaded, to flag formats wasting ink), `PRINTER_WAIT_TIMEOUT` |
+| `[Print]` | `PRINTER` (CUPS queue, `None` for no printer), `PRINTING` (`False` switches printing off and keeps the queue name), `MAX_PRINTS` (quota for the evening), `MAX_COPIES`, `COLLAGE_DPI`, `CUT_OFFSET`, `PRINTER_MEDIA` (media loaded, to flag formats wasting ink), `PRINTER_WAIT_TIMEOUT` |
 | `[Timing]` | Every delay a guest may notice: auto-keep, idle timeouts per screen, capture timeout, print timeouts |
 | `[Lights]` | `RINGLED`, `RINGLED_PIXELS`; `CHEVRONS`, `CHEVRONS_DRIVER` (`gpio` or `serial`), `CHEVRONS_PINS`, `CHEVRONS_SERIAL_PORT`, `CHEVRONS_IDLE_PERCENT`, `CHEVRONS_WAVE_PERCENT`, `CHEVRONS_WAVE_SECONDS`, `CHEVRONS_COUNTDOWN_PERCENT`, `CHEVRONS_PWM_FREQUENCY` |
 | `[Web]` | `WEB_PORT` (80), `WEB_HOST` (0.0.0.0; 127.0.0.1 keeps the web pages on the booth) |
@@ -362,6 +365,31 @@ how it went.
 The screen closes on its own after two minutes without a touch
 (`SERVICE_IDLE_SECONDS`), so an operator called away does not leave it to the
 guests.
+
+### The Settings tab
+
+The second tab, beside **State**, changes the settings an evening calls for at
+the booth, with a finger: each is a switch, or a value between a minus and a
+plus that keeps stepping while held. Nothing is typed; texts, passwords and
+wiring stay with the admin pages.
+
+| Category | Settings |
+| --- | --- |
+| Taking photos | Countdown; the photo's ISO, shutter speed and aperture (`[DSLR_Capture]`); the preview's ISO (`[DSLR_Liveview]`); filters |
+| Printing | Printing on or off (`PRINTING`, which keeps the queue's name); copies per print; the print limit, by tens; the print count and its **Reset**, for a new roll; the paper loaded, among the sheets the printer's driver lists |
+| Guests | Sharing by QR code; photos from phones; the slideshow; the address the QR codes carry, among the booth's own with how each is reached |
+| Lights | Ring light and chevrons on or off; the chevrons at rest and in a countdown |
+| Screen | Language; orientation |
+
+A changed setting says **changed** until it is saved, and the footer counts the
+changes. **Save and restart** writes them to `config.ini` - onto the file as it
+is then, so what the admin page saved meanwhile is kept - and restarts the
+booth, which reads its settings as it starts. **Cancel** puts every value back.
+
+A new orientation is on trial: once the booth has restarted into it, it asks
+whether to keep it, and goes back to the previous one by itself after twenty
+seconds without an answer. A quarter turn the wrong way leaves every word on
+its side, the button to undo it included.
 
 Setting the clock, rebooting and switching off are the host's business, and the
 booth runs as an ordinary user: `install.sh` writes a polkit rule
@@ -674,6 +702,8 @@ libs/
   usb_transfer.py       USB export
   health.py             What state each part of the booth is in: service screen, doctor
   problem_log.py        The latest warnings and errors, kept for the service screen
+  booth_settings.py     The settings the service screen changes with a finger
+  rotation_trial.py     A new orientation on trial until it is kept
   system_control.py     Set the host's clock, switch it off, reboot it
   event.py, i18n.py,    Event texts and fonts, translations, tunable delays,
   timings.py, ...       network addresses, shared Kivy widgets

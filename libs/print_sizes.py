@@ -229,6 +229,18 @@ def _sheet_inches(page_size):
     return tuple(sorted(_sheet_across_along(page_size)))
 
 
+def media_sizes(choices):
+    """The sheets a printer's (name, label) sizes are printed on, as a box of
+    media names them ("4x6"), smallest first.
+
+    Every size the driver offers is cut from one of them, and the one loaded
+    is among them: the list an operator picks PRINTER_MEDIA from at the booth,
+    where there is no keyboard to type it.
+    """
+    sheets = {_sheet_inches(name) for name, _label in choices if _NAME.match(name or '')}
+    return [f'{_inches(short)}x{_inches(long)}' for short, long in sorted(sheets)]
+
+
 def parse_media(text):
     """A media size written as the operator reads it on the box ("4x6"), short side first, or None."""
     match = _LABEL.match(text or '')

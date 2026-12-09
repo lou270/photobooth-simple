@@ -12,6 +12,9 @@ config.ini
 # Left by the service screen when the clock is set by hand: see libs/system_control.py.
 .ntp_paused
 .clock_set
+# Left by the service screen while a new orientation is on trial: see
+# libs/rotation_trial.py.
+.rotation_trial
 # Virtual environment created by install.sh
 .venv/
 # Machine profile: which hardware this particular booth has.

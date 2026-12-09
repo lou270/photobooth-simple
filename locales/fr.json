@@ -158,7 +158,8 @@
         "prints_of": "tirages : {count} sur {max}",
         "quota_reached": "quota de tirages atteint ({count} sur {max})",
         "supply": "consommable à {percent} %",
-        "supply_low": "consommable bientôt épuisé ({percent} %)"
+        "supply_low": "consommable bientôt épuisé ({percent} %)",
+        "switched_off": "impression coupée (PRINTING = False)"
       },
       "network": {
         "address": "{address}",
@@ -305,6 +306,152 @@
       "shoot": "Prendre la photo",
       "again": "Revenir au direct",
       "close": "Fermer"
+    },
+    "tabs": {
+      "state": "État",
+      "settings": "Réglages"
+    },
+    "settings": {
+      "categories": {
+        "capture": "Prise de vue",
+        "print": "Impression",
+        "guests": "Invités",
+        "lights": "Lumières",
+        "screen": "Écran"
+      },
+      "unchanged": "Boîtier",
+      "changed": "modifié",
+      "cancel": "Annuler",
+      "save": "Enregistrer et redémarrer",
+      "saving": "Enregistrement…",
+      "save_failed": "Les réglages n'ont pas pu être enregistrés : voir le journal.",
+      "restarting": "Enregistré. La borne redémarre…",
+      "no_change": "Aucune modification",
+      "one_change": "1 modification",
+      "many_changes": "{count} modifications",
+      "unreadable": "Les réglages ne peuvent pas être lus : config.ini contient peut-être une erreur. Corrigez-la depuis les pages d'administration.",
+      "print_count": {
+        "label": "Compteur de tirages",
+        "reset": "Remettre à zéro",
+        "of": "{count} tirages sur {max}",
+        "count": "{count} tirages pour l'instant"
+      },
+      "address": {
+        "cable": "par câble",
+        "wifi": "en WiFi",
+        "hotspot": "hotspot debug, les invités n'y sont jamais"
+      },
+      "fields": {
+        "Capture": {
+          "COUNTDOWN": {
+            "label": "Compte à rebours",
+            "hint": "Avant chaque photo"
+          },
+          "FILTERS": {
+            "label": "Filtres",
+            "hint": "Choix d'un filtre avant l'impression"
+          }
+        },
+        "DSLR_Capture": {
+          "ISO": {
+            "label": "ISO de la photo",
+            "hint": "Plus haut : plus clair, plus de grain"
+          },
+          "SHUTTERSPEED": {
+            "label": "Vitesse de la photo",
+            "hint": "Demande la molette sur M ou TV"
+          },
+          "APERTURE": {
+            "label": "Ouverture de la photo",
+            "hint": "Demande la molette sur M ou AV"
+          }
+        },
+        "DSLR_Liveview": {
+          "ISO": {
+            "label": "ISO de l'aperçu",
+            "hint": "Luminosité de l'image à l'écran"
+          }
+        },
+        "Print": {
+          "PRINTING": {
+            "label": "Impression",
+            "hint": "Coupée : aucun tirage proposé, l'imprimante reste réglée"
+          },
+          "MAX_COPIES": {
+            "label": "Copies par tirage",
+            "hint": "Le plus qu'un invité peut demander d'un coup"
+          },
+          "MAX_PRINTS": {
+            "label": "Limite de tirages",
+            "hint": "Pour toute la soirée"
+          },
+          "PRINTER_MEDIA": {
+            "label": "Papier chargé",
+            "hint": "Comme écrit sur sa boîte"
+          }
+        },
+        "Global": {
+          "SHARE": {
+            "label": "Partage par QR code",
+            "hint": "Les invités repartent avec leur photo"
+          },
+          "LANGUAGE": {
+            "label": "Langue",
+            "hint": "De la borne et des pages d'administration"
+          },
+          "ROTATION": {
+            "label": "Orientation",
+            "hint": "Demandée à nouveau après le redémarrage"
+          }
+        },
+        "Remote": {
+          "REMOTE_CAPTURE": {
+            "label": "Photos des téléphones",
+            "hint": "Les invités envoient des photos à imprimer"
+          },
+          "REMOTE_URL": {
+            "label": "Adresse des QR codes",
+            "hint": "Où les téléphones sont envoyés"
+          }
+        },
+        "Slideshow": {
+          "SLIDESHOW": {
+            "label": "Diaporama",
+            "hint": "Les photos de la soirée quand la borne attend"
+          }
+        },
+        "Lights": {
+          "RINGLED": {
+            "label": "Anneau lumineux",
+            "hint": "Autour de l'objectif"
+          },
+          "CHEVRONS": {
+            "label": "Chevrons",
+            "hint": "De part et d'autre de l'objectif"
+          },
+          "CHEVRONS_IDLE_PERCENT": {
+            "label": "Chevrons au repos",
+            "hint": "Entre deux photos"
+          },
+          "CHEVRONS_COUNTDOWN_PERCENT": {
+            "label": "Chevrons au décompte",
+            "hint": "Les rangées qui s'allument"
+          }
+        }
+      }
+    },
+    "reset_prints": {
+      "title": "Recompter les tirages à partir de zéro ?",
+      "message": "Pour un nouveau rouleau de papier. Les photos et les sessions sont gardées.",
+      "cancel": "Annuler",
+      "confirm": "Remettre à zéro"
+    },
+    "rotation": {
+      "title": "Garder cette orientation ?",
+      "message": "Sans réponse, la borne revient à la précédente.",
+      "revert": "Revenir",
+      "keep": "Garder",
+      "countdown": "Retour dans {seconds} s"
     }
   },
   "remote_gallery": {
@@ -768,6 +915,10 @@
           "PRINTER_WAIT_TIMEOUT": {
             "label": "Attente si l'imprimante ne répond plus",
             "help": "Quand l'imprimante est débranchée ou en erreur, temps pendant lequel l'écran d'impression attend son retour avant de laisser partir l'invité (la photo reste enregistrée). Une imprimante en panne de papier l'imprime quand même une fois rechargée. Minimum 5 secondes."
+          },
+          "PRINTING": {
+            "label": "Impression",
+            "help": "Désactivée, la borne ne propose aucun tirage et garde le nom de l'imprimante ci-dessus : l'interrupteur d'une soirée sans papier, que l'écran de service de la borne actionne aussi."
           }
         },
         "Global": {

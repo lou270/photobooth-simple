@@ -493,6 +493,12 @@ viewport from the rotated size instead of the panel's, and draws the interface
 into a corner of the window. `ROTATION` is therefore a booth setting, verified
 on the Linux path the booth runs; leave it at 0 on a Windows workstation.
 
+The orientation can also be set on the booth, from the service screen's
+Settings tab. It is then on trial: after the restart the booth asks whether to
+keep it, and goes back to the previous one by itself after twenty seconds. The
+orientation to go back to waits in `.rotation_trial`, at the project's root,
+until then.
+
 ## USB photo dump
 
 Insert a FAT32-formatted USB drive and the booth copies every saved session onto

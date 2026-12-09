@@ -3,12 +3,13 @@
 Reached from the booth itself, by a long press nobody stumbles on and a code
 when one is set, because that is where the operator is standing when something
 is wrong: with no laptop, and often because the network is the thing that
-failed. It shows one row per part of the booth - what libs/health.py makes of
-it - with, on each row, what can be done about it from here: take a test
-photo, start the printer's queue again, play the lights. And it holds the few
-things only someone at the booth can do: set the clock of a machine that has
-no internet, restart the application, switch the booth off properly rather
-than by its plug.
+failed. Its first tab shows one row per part of the booth - what
+libs/health.py makes of it - with, on each row, what can be done about it from
+here: take a test photo, start the printer's queue again, play the lights. It
+holds the few things only someone at the booth can do: set the clock of a
+machine that has no internet, restart the application, switch the booth off
+properly rather than by its plug. Its second tab changes the settings an
+evening calls for at the booth, with a finger (service_settings.py).
 
 Everything asked of the hardware goes through the application and off the UI
 thread: a printer that does not answer must not freeze the screen that is there
@@ -35,10 +36,11 @@ from libs.screens.names import ScreenNames
 from libs.screens.popups import (
     ChoicePopup, ClockPopup, LogPopup, PinPopup, QRCodePopup, PhotoTestPopup, make_text_button,
 )
+from libs.screens.service_settings import ACTIVE_PLATE_COLOR, BoothSettingsPanel, _text_width
 from libs.screens.theme import (
     CANCEL_COLOR, CONFIRM_COLOR, HOME_COLOR, HOME_PROGRESS_COLOR, ICON_HOME, ICON_STATUS_FAIL, ICON_STATUS_OFF,
-    ICON_STATUS_OK, ICON_STATUS_WARN, ICON_TTF, SHARE_COLOR, STATUS_FAIL_COLOR, STATUS_OK_COLOR,
-    STATUS_WARN_COLOR, STEPPER_COLOR, Timing, darken_rgba,
+    ICON_STATUS_OK, ICON_STATUS_WARN, ICON_TTF, ROW_DETAIL_FONT, ROW_MUTED_COLOR, ROW_PLATE_COLOR, ROW_TITLE_FONT,
+    SHARE_COLOR, STATUS_FAIL_COLOR, STATUS_OK_COLOR, STATUS_WARN_COLOR, STEPPER_COLOR, Timing, darken_rgba,
 )
 
 # The rows, in the order a booth is set up: what takes the photo, what prints
@@ -63,7 +65,7 @@ STATUS_ICONS = {
     health.FAIL: ICON_STATUS_FAIL,
     health.OFF: ICON_STATUS_OFF,
 }
-MUTED_COLOR = (1, 1, 1, 0.62)
+MUTED_COLOR = ROW_MUTED_COLOR
 # What a row says about an action under way: neither a state nor a problem.
 NOTE_COLOR = (1, 1, 1, 0.92)
 STATUS_COLORS = {
@@ -73,16 +75,12 @@ STATUS_COLORS = {
     health.OFF: MUTED_COLOR,
 }
 # A row that needs someone stands out from across the booth, not only once read.
-PLATE_COLOR = (1, 1, 1, 0.07)
+PLATE_COLOR = ROW_PLATE_COLOR
 PLATE_FAIL_COLOR = darken_rgba(CANCEL_COLOR, 0.2)[:3] + (0.6,)
 
 
-def title_font():
-    return short_side(0.034)
-
-
-def detail_font():
-    return short_side(0.0275)
+title_font = ROW_TITLE_FONT
+detail_font = ROW_DETAIL_FONT
 
 
 def word_facts(facts):
@@ -353,7 +351,7 @@ class LongPressCorner(Widget):
 class ServiceScreen(HomeTimeoutMixin, ColorScreen):
     """
     +------------------------------------+
-    | Service            08/12 21:42  (H)|
+    | [State] Settings   08/12 21:42  (H)|
     | (v) Camera    Canon EOS 1100D ...  |
     | (x) Printer   Out of paper ...     |
     | (v) Network   192.168.8.20 ...     |
@@ -384,9 +382,14 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
 
         self.layout = FloatLayout()
 
-        self.lbl_title = Label(text=t('service.title'), bold=True, size_hint=(None, None),
-                               halign='left', valign='middle')
-        self.layout.add_widget(self.lbl_title)
+        # Two tabs: how the booth is doing, and its settings.
+        self.tabs = {}
+        for name in ('state', 'settings'):
+            tab = make_text_button(t(f'service.tabs.{name}'), (0, 0, 0, 0), lambda obj, name=name: self.show_tab(name))
+            tab.size_hint = (None, None)
+            self.tabs[name] = tab
+            self.layout.add_widget(tab)
+        self.tab = None
 
         # The date as the photos will carry it: it is the one thing on this
         # screen an operator checks against their own watch.
@@ -417,13 +420,15 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
             'test_lights': self.test_lights_event,
             'set_clock': self.clock_event,
         }
+        # The state tab, drawn in the screen's own coordinates.
+        self.state_view = FloatLayout()
         self.rows = {}
         for key in ROWS:
             actions = [(action, t(f'service.actions.{action}'), handlers[action])
                        for action in ROW_ACTIONS.get(key, ())]
             row = ServiceRow(t(f'service.rows.{key}'), actions=actions)
             self.rows[key] = row
-            self.layout.add_widget(row)
+            self.state_view.add_widget(row)
 
         self.btn_admin_qr = make_text_button(t('service.actions.admin_qr'), SHARE_COLOR, self.admin_qr_event)
         self.btn_log = make_text_button(t('service.actions.log'), STEPPER_COLOR, self.log_event)
@@ -433,9 +438,13 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
         self.footer = (self.btn_admin_qr, self.btn_log, self.btn_restart, self.btn_power)
         for button in self.footer:
             button.size_hint = (None, None)
-            self.layout.add_widget(button)
+            self.state_view.add_widget(button)
+
+        self.settings_view = BoothSettingsPanel(on_save=self._save_settings, on_reset_prints=self.reset_prints_event)
+        self._settings_loaded = False
 
         self.add_widget(self.layout)
+        self.show_tab('state')
         self.layout.bind(size=self._layout)
         Clock.schedule_once(self._layout, 0)
 
@@ -450,13 +459,17 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
         gap = side * 0.01
         header = side * 0.13
         footer = side * 0.125
+        self.state_view.size = (width, height)
 
         home = self.btn_home.width
         self.btn_home.pos = (width - margin - home, height - header + (header - home) / 2.0)
-        self.lbl_title.font_size = side * 0.058
-        self.lbl_title.size = (width * 0.4, header)
-        self.lbl_title.text_size = self.lbl_title.size
-        self.lbl_title.pos = (margin + side * 0.01, height - header)
+        tab_height = side * 0.085
+        x = margin
+        for tab in self.tabs.values():
+            tab.font_size = side * 0.04
+            tab.size = (_text_width(tab.text, tab.font_size, bold=True) + side * 0.07, tab_height)
+            tab.pos = (x, height - header + (header - tab_height) / 2.0)
+            x = tab.right + side * 0.012
         self.lbl_clock.font_size = side * 0.036
         clock_right = self.btn_home.x - margin
         self.lbl_clock.size = (width * 0.45, header)
@@ -476,6 +489,7 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
             top -= row_height + gap
 
         self._layout_footer(width, side, margin, footer)
+        self.settings_view.arrange(0, 0, width, height - header, footer)
 
     def _layout_footer(self, width, side, margin, footer):
         gap = side * 0.02
@@ -512,11 +526,87 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
                 button.size = (button_width, button_height)
                 button.pos = (margin + index * (button_width + gap), y)
 
+    # --- the tabs -------------------------------------------------------------
+
+    def show_tab(self, name):
+        """Show how the booth is doing ('state') or its settings ('settings')."""
+        views = {'state': self.state_view, 'settings': self.settings_view}
+        for tab_name, view in views.items():
+            if tab_name != name and view.parent is not None:
+                self.layout.remove_widget(view)
+        if views[name].parent is None:
+            self.layout.add_widget(views[name], index=len(self.layout.children))
+        self.tab = name
+        for tab_name, tab in self.tabs.items():
+            active = tab_name == name
+            tab.background_color = ACTIVE_PLATE_COLOR if active else (0, 0, 0, 0)
+            tab.color = (1, 1, 1, 1) if active else MUTED_COLOR
+        if name == 'settings' and not self._settings_loaded:
+            self._load_settings()
+        if name != 'settings':
+            self.settings_view.stop()
+
+    def _load_settings(self):
+        """Read the settings as config.ini holds them now: the admin page may have changed it."""
+        self._settings_loaded = True
+        try:
+            settings = self.app.get_booth_settings()
+        except Exception as exc:
+            Logger.error('ServiceScreen: could not read the settings: %s', exc)
+            settings = None
+        self.settings_view.load(settings)
+        self._show_print_count()
+
+    def _show_print_count(self):
+        try:
+            info = self.app.get_print_limit_info()
+        except Exception as exc:
+            Logger.warning('ServiceScreen: could not read the print count: %s', exc)
+            return
+        if info.get('enabled'):
+            text = t('service.settings.print_count.of', count=info['prints'], max=info['max_prints'])
+        else:
+            text = t('service.settings.print_count.count', count=info.get('prints', 0))
+        self.settings_view.set_print_count(text)
+
+    def _save_settings(self):
+        """Write the changes to config.ini, then restart: the booth reads them as it starts."""
+        panel = self.settings_view
+        panel.set_saving(True)
+        panel.say(t('service.settings.saving'))
+        try:
+            self.app.save_booth_settings(panel.settings)
+        except Exception as exc:
+            Logger.error('ServiceScreen: could not save the settings: %s', exc)
+            panel.set_saving(False)
+            panel.say(t('service.settings.save_failed'), problem=True)
+            return
+        panel.say(t('service.settings.restarting'))
+        # Nothing to walk away from: the application is about to stop.
+        self._stop_home_timeout()
+        self.app.request_restart()
+
+    def reset_prints_event(self):
+        Logger.info('ServiceScreen: reset_prints_event().')
+
+        def reset():
+            try:
+                self.app.reset_print_counter()
+            except Exception as exc:
+                Logger.error('ServiceScreen: could not reset the print count: %s', exc)
+            self._show_print_count()
+
+        self._confirm('reset_prints', reset)
+
     # --- life of the screen ---------------------------------------------------
 
     def on_entry(self, kwargs={}):
         Logger.info('ServiceScreen: on_entry().')
         self._back = kwargs.get('back')
+        # The state first, and the settings read again on the way in: the
+        # admin page may have changed config.ini since.
+        self._settings_loaded = False
+        self.show_tab('state')
         for row in self.rows.values():
             row.clear_note()
             row.set_busy(False)
@@ -554,6 +644,7 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
         for clock in self._note_clocks.values():
             Clock.unschedule(clock)
         self._note_clocks = {}
+        self.settings_view.stop()
         self._close_popup()
 
     def on_touch_down(self, touch):

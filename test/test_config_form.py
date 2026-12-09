@@ -278,7 +278,7 @@ def test_a_section_is_advanced_only_when_all_its_fields_are():
     assert sections['timing']['advanced'] is True
     # A section keeping one everyday field stays, showing only that field.
     assert sections['capture']['advanced'] is False
-    assert [f['option'] for f in sections['print']['fields'] if not f.get('advanced')] == ['PRINTER', 'MAX_PRINTS', 'MAX_COPIES']
+    assert [f['option'] for f in sections['print']['fields'] if not f.get('advanced')] == ['PRINTER', 'PRINTING', 'MAX_PRINTS', 'MAX_COPIES']
 
 
 def test_every_section_but_the_technical_ones_has_something_simple():
@@ -493,6 +493,7 @@ GETTERS = {
     ('Storage', 'DISK_MIN_FREE_GB'): 'get_disk_min_free_gb',
     ('Storage', 'DISK_MAX_USED_PERCENT'): 'get_disk_max_used_percent',
     ('Print', 'PRINTER'): 'get_printer',
+    ('Print', 'PRINTING'): 'get_printing',
     ('Print', 'MAX_PRINTS'): 'get_max_prints',
     ('Print', 'MAX_COPIES'): 'get_max_copies',
     ('Print', 'COLLAGE_DPI'): 'get_collage_dpi',

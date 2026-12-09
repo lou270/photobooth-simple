@@ -133,6 +133,31 @@ class Booth:
     def take_test_photo(self, on_done):
         self._act('test_photo', on_done, (self.photo,))
 
+    # The settings tab.
+    settings_content = (Path(__file__).resolve().parents[1] / 'config.ini.example').read_text(encoding='utf-8')
+    settings_refused = False
+    saved = None
+    prints = {'enabled': True, 'prints': 212, 'max_prints': 400}
+
+    def get_booth_settings(self):
+        from libs.booth_settings import BoothSettings
+        if self.settings_refused:
+            raise ValueError('config.ini: line 3 has no "="')
+        return BoothSettings(self.settings_content, 'en')
+
+    def save_booth_settings(self, settings):
+        if self.saved is False:
+            raise OSError('read-only file system')
+        self.saved = [setting.key for setting in settings.changed()]
+        settings.mark_saved()
+
+    def get_print_limit_info(self):
+        return self.prints
+
+    def reset_print_counter(self):
+        self.asked.append('reset_prints')
+        self.prints = dict(self.prints, prints=0)
+
     def get_health_report(self):
         if isinstance(self.report, Exception):
             raise self.report
@@ -573,6 +598,178 @@ def test_the_test_photo_keeps_its_words_and_buttons_on_the_screen(width, height)
     assert popup.status.width > width * 0.4
     assert popup.stage.top == height
     popup.release()
+
+
+# --- the settings tab ----------------------------------------------------------
+
+@pytest.fixture
+def tuning(shown):
+    shown.show_tab('settings')
+    return shown.settings_view
+
+
+def test_the_screen_opens_on_the_state_of_the_booth(shown):
+    assert shown.tab == 'state'
+    assert shown.state_view.parent is shown.layout and shown.settings_view.parent is None
+
+
+def test_the_settings_tab_replaces_the_rows_and_their_footer(shown, tuning):
+    assert shown.tab == 'settings'
+    assert shown.state_view.parent is None and tuning.parent is shown.layout
+    assert tuning.category == 'capture'
+    assert [row.setting.key for row in tuning.rows][:2] == [('Capture', 'COUNTDOWN'), ('DSLR_Capture', 'ISO')]
+
+
+def test_a_press_shows_the_change_and_counts_it(tuning):
+    row = tuning.rows[1]
+
+    row._step(+1)
+
+    assert row.setting.value == '800'
+    assert row.value.text == '800'
+    assert row.badge.parent is row
+    assert tuning.status.text == t('service.settings.one_change')
+    assert not tuning.btn_save.disabled
+
+
+def test_with_nothing_changed_there_is_nothing_to_save(tuning):
+    assert tuning.status.text == t('service.settings.no_change')
+    assert tuning.btn_save.disabled and tuning.btn_cancel.disabled
+
+
+def test_a_switch_flips_with_a_tap(tuning):
+    filters = next(row for row in tuning.rows if row.setting.key == ('Capture', 'FILTERS'))
+
+    filters.toggle.dispatch('on_release')
+
+    assert filters.setting.changed and filters.toggle.active
+
+
+def test_changes_wait_while_another_category_is_looked_at(tuning):
+    tuning.rows[0]._step(+1)
+
+    tuning.show_category('lights')
+    tuning.show_category('capture')
+
+    assert tuning.rows[0].setting.value == '6'
+    assert tuning.status.text == t('service.settings.one_change')
+
+
+def test_changes_wait_across_the_tabs_and_go_with_the_screen(shown, tuning):
+    tuning.rows[0]._step(+1)
+
+    shown.show_tab('state')
+    shown.show_tab('settings')
+    assert tuning.settings.changed()
+
+    shown.on_exit()
+    shown.on_entry({})
+    shown.show_tab('settings')
+    assert not tuning.settings.changed(), 'read again from config.ini on the way in'
+
+
+def test_cancel_puts_every_value_back(tuning):
+    tuning.rows[0]._step(+1)
+    tuning.show_category('print')
+    tuning.rows[0]._flip()
+
+    tuning.cancel()
+
+    assert tuning.settings.changed() == []
+    assert tuning.rows[0].toggle.active, 'and the rows on screen show it'
+
+
+def test_saving_writes_the_changes_then_restarts_the_booth(shown, tuning):
+    tuning.rows[0]._step(+1)
+
+    tuning.btn_save.dispatch('on_release')
+
+    assert shown.app.saved == [('Capture', 'COUNTDOWN')]
+    assert shown.app.restarts == 1
+    assert tuning.status.text == t('service.settings.restarting')
+    assert shown._home_timeout_clock is None
+
+
+def test_settings_that_cannot_be_saved_say_so_and_stay_as_they_were(shown, tuning):
+    shown.app.saved = False
+    tuning.rows[0]._step(+1)
+
+    tuning.btn_save.dispatch('on_release')
+
+    assert shown.app.restarts == 0
+    assert tuning.status.text == t('service.settings.save_failed')
+    assert tuning.settings.changed(), 'nothing lost: another try is a press away'
+    assert not tuning.btn_save.disabled
+
+
+def test_settings_that_cannot_be_read_say_so_instead_of_rows(shown):
+    shown.app.settings_refused = True
+
+    shown.show_tab('settings')
+
+    panel = shown.settings_view
+    assert panel.rows == [] and panel.message.parent is panel
+    assert panel.message.text == t('service.settings.unreadable')
+    assert panel.btn_save.disabled
+
+
+def test_the_print_count_is_shown_and_reset_only_once_asked_twice(shown, tuning):
+    tuning.show_category('print')
+    counter = next(row for row in tuning.rows if not hasattr(row, 'setting'))
+    assert counter.hint.text == t('service.settings.print_count.of', count=212, max=400)
+
+    counter.button.dispatch('on_release')
+    assert isinstance(shown.popup, ChoicePopup) and shown.app.asked == []
+    shown.popup.buttons[-1].dispatch('on_release')
+
+    assert shown.app.asked == ['reset_prints']
+    assert counter.hint.text == t('service.settings.print_count.of', count=0, max=400)
+
+
+def test_a_held_button_keeps_stepping_and_stops_at_the_end(tuning, monkeypatch):
+    from libs.screens.service_settings import HoldRepeat
+    monkeypatch.setattr(HoldRepeat, 'DELAY_SECONDS', 0.02)
+    monkeypatch.setattr(HoldRepeat, 'INTERVAL_SECONDS', 0.01)
+    countdown = tuning.rows[0]
+
+    countdown._repeat.start(lambda: countdown._step(+1))
+
+    assert wait_for(lambda: countdown.setting.value == '15')
+    assert countdown._repeat._clock is None, 'nothing left to press at the end'
+    assert countdown.plus.opacity < 1
+
+
+def test_leaving_the_tab_lets_go_of_a_held_button(shown, tuning):
+    countdown = tuning.rows[0]
+    countdown._repeat.start(lambda: countdown._step(+1))
+
+    shown.show_tab('state')
+
+    assert countdown._repeat._clock is None
+
+
+@pytest.mark.parametrize('width, height', [(1024, 600), (600, 1024), (1920, 1080)])
+def test_the_settings_stay_on_the_screen_and_off_each_other(width, height):
+    screen = service(width=width, height=height)
+    screen.on_entry({})
+    screen.show_tab('settings')
+    panel = screen.settings_view
+
+    for category in panel.buttons:
+        panel.show_category(category)
+        rows = panel.rows
+        for upper, lower in zip(rows, rows[1:]):
+            assert lower.top < upper.y
+        for row in rows:
+            assert 0 < row.x and row.right < width
+            assert panel.btn_save.top < row.y
+            assert row.top <= screen.tabs['state'].y
+            control = getattr(row, 'toggle', None) or getattr(row, 'minus', None) or row.button
+            assert row.title.right <= control.x, f'{row.title.text} runs into its control'
+    minuses = [row.minus.x for row in panel._rows_for('capture') if getattr(row, 'minus', None)]
+    assert len(set(minuses)) == 1, 'the minuses line up down the screen'
+    assert 0 < panel.btn_cancel.x < panel.btn_save.x and panel.btn_save.right < width
+    screen.on_exit()
 
 
 # --- leaving -------------------------------------------------------------------

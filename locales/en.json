@@ -158,7 +158,8 @@
         "prints_of": "prints: {count} of {max}",
         "quota_reached": "print limit reached ({count} of {max})",
         "supply": "supplies at {percent}%",
-        "supply_low": "supplies nearly used up ({percent}%)"
+        "supply_low": "supplies nearly used up ({percent}%)",
+        "switched_off": "printing is switched off (PRINTING = False)"
       },
       "network": {
         "address": "{address}",
@@ -305,6 +306,152 @@
       "shoot": "Take the photo",
       "again": "Back to live",
       "close": "Close"
+    },
+    "tabs": {
+      "state": "State",
+      "settings": "Settings"
+    },
+    "settings": {
+      "categories": {
+        "capture": "Taking photos",
+        "print": "Printing",
+        "guests": "Guests",
+        "lights": "Lights",
+        "screen": "Screen"
+      },
+      "unchanged": "As set",
+      "changed": "changed",
+      "cancel": "Cancel",
+      "save": "Save and restart",
+      "saving": "Saving…",
+      "save_failed": "The settings could not be saved: see the log.",
+      "restarting": "Saved. The booth is restarting…",
+      "no_change": "No change",
+      "one_change": "1 change",
+      "many_changes": "{count} changes",
+      "unreadable": "The settings cannot be read: config.ini may hold a mistake. Fix it from the admin pages.",
+      "print_count": {
+        "label": "Print count",
+        "reset": "Reset",
+        "of": "{count} of {max} prints",
+        "count": "{count} prints so far"
+      },
+      "address": {
+        "cable": "by cable",
+        "wifi": "over WiFi",
+        "hotspot": "debug hotspot, guests never reach it"
+      },
+      "fields": {
+        "Capture": {
+          "COUNTDOWN": {
+            "label": "Countdown",
+            "hint": "Before each photo"
+          },
+          "FILTERS": {
+            "label": "Filters",
+            "hint": "Guests pick one before printing"
+          }
+        },
+        "DSLR_Capture": {
+          "ISO": {
+            "label": "Photo ISO",
+            "hint": "Higher: brighter, and grainier"
+          },
+          "SHUTTERSPEED": {
+            "label": "Photo shutter speed",
+            "hint": "Needs the dial on M or TV"
+          },
+          "APERTURE": {
+            "label": "Photo aperture",
+            "hint": "Needs the dial on M or AV"
+          }
+        },
+        "DSLR_Liveview": {
+          "ISO": {
+            "label": "Preview ISO",
+            "hint": "How bright the live image is"
+          }
+        },
+        "Print": {
+          "PRINTING": {
+            "label": "Printing",
+            "hint": "Off: no print offered, the printer is kept"
+          },
+          "MAX_COPIES": {
+            "label": "Copies per print",
+            "hint": "The most a guest can ask for at once"
+          },
+          "MAX_PRINTS": {
+            "label": "Print limit",
+            "hint": "For the whole evening"
+          },
+          "PRINTER_MEDIA": {
+            "label": "Paper loaded",
+            "hint": "As written on its box"
+          }
+        },
+        "Global": {
+          "SHARE": {
+            "label": "Share by QR code",
+            "hint": "Guests take their photo home"
+          },
+          "LANGUAGE": {
+            "label": "Language",
+            "hint": "Of the booth and the admin pages"
+          },
+          "ROTATION": {
+            "label": "Orientation",
+            "hint": "Asked again after the restart"
+          }
+        },
+        "Remote": {
+          "REMOTE_CAPTURE": {
+            "label": "Photos from phones",
+            "hint": "Guests send photos to print"
+          },
+          "REMOTE_URL": {
+            "label": "QR code address",
+            "hint": "Where phones are sent"
+          }
+        },
+        "Slideshow": {
+          "SLIDESHOW": {
+            "label": "Slideshow",
+            "hint": "The evening's photos while the booth waits"
+          }
+        },
+        "Lights": {
+          "RINGLED": {
+            "label": "Ring light",
+            "hint": "Around the lens"
+          },
+          "CHEVRONS": {
+            "label": "Chevrons",
+            "hint": "Either side of the lens"
+          },
+          "CHEVRONS_IDLE_PERCENT": {
+            "label": "Chevrons at rest",
+            "hint": "Between two photos"
+          },
+          "CHEVRONS_COUNTDOWN_PERCENT": {
+            "label": "Chevrons in a countdown",
+            "hint": "The rows that light up"
+          }
+        }
+      }
+    },
+    "reset_prints": {
+      "title": "Count the prints from zero?",
+      "message": "For a new roll of paper. The photos and the sessions are kept.",
+      "cancel": "Cancel",
+      "confirm": "Reset"
+    },
+    "rotation": {
+      "title": "Keep this orientation?",
+      "message": "Without an answer, the booth goes back to the previous one.",
+      "revert": "Go back",
+      "keep": "Keep",
+      "countdown": "Going back in {seconds} s"
     }
   },
   "remote_gallery": {
@@ -768,6 +915,10 @@
           "PRINTER_WAIT_TIMEOUT": {
             "label": "Wait when the printer stops answering",
             "help": "When the printer is unplugged or in error, how long the printing screen waits for it to come back before letting the guest go (the photo stays saved). A printer out of paper still prints it once refilled. At least 5 seconds."
+          },
+          "PRINTING": {
+            "label": "Printing",
+            "help": "Off, the booth offers no print and keeps the printer's name above: the switch for an evening without paper, which the booth's own service screen flips too."
           }
         },
         "Global": {

@@ -441,3 +441,11 @@ def test_storage_has_nothing_to_press():
 def test_a_check_built_without_actions_has_none():
     """The application builds one by hand for a row it could not read."""
     assert health.Check('printer', WARN, ()).actions == ()
+
+
+def test_printing_switched_off_is_not_a_missing_printer():
+    check = health.check_printer('photobooth', switched_off=True)
+
+    assert check.status == OFF
+    assert keys(check) == ['printer.switched_off']
+    assert check.actions == ()

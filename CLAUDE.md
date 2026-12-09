@@ -43,6 +43,13 @@ l'opérateur : état de la borne, horloge, redémarrage, extinction).
   `SERVICE_PIN` s'il y en a un. Ses fenêtres sont dans `popups.py` : sur la
   base `CardPopup`, `PinPopup`, `ClockPopup`, `ChoicePopup` et `LogPopup` ;
   sur `Overlay`, plein écran, `PhotoTestPopup`.
+- Onglet Réglages de l'écran de service : `service_settings.py` dessine
+  (`BoothSettingsPanel`, pas `SettingsPanel` : Kivy a une règle de ce nom),
+  `libs/booth_settings.py` (sans Kivy) dit quels champs du formulaire admin
+  sont proposés, dans quel ordre, et comment un appui les fait avancer.
+  L'enregistrement passe par `app.save_booth_settings`, puis
+  `request_restart`. Une nouvelle orientation est mise à l'essai
+  (`libs/rotation_trial.py`) : la borne redémarrée demande de la garder.
 - Chaque ligne de l'écran de service porte les boutons que son état appelle
   (`ROW_ACTIONS` dans `service.py`, choisis par `Check.actions`). Un bouton
   passe par `ServiceScreen._act`, qui l'annonce sur la ligne puis dit comment
@@ -119,6 +126,10 @@ Le commit e7be01f sert d'exemple :
 5. `photoboothapp.py` : lire la valeur et la transmettre ;
 6. `test/test_config.py`. `test/test_config_form.py` vérifie déjà la
    cohérence des défauts, des traductions et de l'exemple.
+7. Pour le proposer aussi sur la borne : sa clé dans `CATEGORIES` de
+   `libs/booth_settings.py` (un interrupteur, un nombre ou un choix, jamais un
+   texte), `label` et `hint` sous `service.settings.fields.<Section>.<OPTION>`.
+   `test/test_booth_settings.py` vérifie qu'ils existent.
 
 ### Tests et outils
 - `python -m pytest test/` tourne sans matériel. Les écrans Kivy ont besoin
