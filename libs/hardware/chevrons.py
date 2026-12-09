@@ -171,6 +171,12 @@ class SerialRows:
             self._duties = tuple(duties)
             self._send(self._line('L', self._duties))
 
+    def set_idle_duty(self, idle_duty):
+        """The level the firmware falls back to once the booth goes quiet."""
+        with self._lock:
+            self._idle_duties = (idle_duty,) * 3
+            self._send_state()
+
     @property
     def failing(self):
         """True while the last write did not go through: an RP2040 unplugged since the booth started."""
@@ -214,6 +220,9 @@ class Chevrons:
     def is_failing(self):
         """True when the hardware stopped answering after the booth started."""
         return False
+
+    def set_levels(self, idle_percent=None, countdown_percent=None):
+        """New levels at rest and in a countdown, taken in at once; None keeps one as it is."""
 
     def close(self):
         """Off, and the hardware released: the booth is shutting down."""
@@ -279,6 +288,18 @@ class PwmChevrons(Chevrons):
         # Only the serial link can tell: a GPIO pin is driven whether or not
         # anything is wired to it.
         return bool(getattr(self._rows, 'failing', False))
+
+    def set_levels(self, idle_percent=None, countdown_percent=None):
+        """Tried from the service screen: the rest level shows at once, the
+        countdown's at the next countdown."""
+        if countdown_percent is not None:
+            self._countdown = min(100, max(0, countdown_percent)) / 100
+        if idle_percent is not None:
+            self._idle = min(100, max(0, idle_percent)) / 100
+            set_idle_duty = getattr(self._rows, 'set_idle_duty', None)
+            if set_idle_duty is not None:
+                set_idle_duty(duty_cycle(self._idle))
+            self.idle()
 
     def show_countdown(self, remaining):
         """Light the rows for the number on screen.

@@ -8,6 +8,21 @@ from libs.file_utils import FileUtils
 Logger = logging.getLogger('kivy.photobooth')
 
 
+def disk_usage(directory):
+    """Free and used space of the disk `directory` is on; raises OSError when it cannot be read.
+
+    On its own as well as through SessionStorage: the service screen opened
+    from a booth that failed to start has no storage open to ask.
+    """
+    usage = shutil.disk_usage(directory)
+    used_percent = 0 if usage.total == 0 else ((usage.total - usage.free) / usage.total) * 100
+    return {
+        'free_gb': usage.free / (1024 ** 3),
+        'total_gb': usage.total / (1024 ** 3),
+        'used_percent': used_percent,
+    }
+
+
 class SessionStorage:
     """Owns the DCIM layout: temporary working files and saved sessions.
 
@@ -56,13 +71,7 @@ class SessionStorage:
     # --- free space ------------------------------------------------------
 
     def get_disk_usage(self):
-        usage = shutil.disk_usage(self.dcim_directory)
-        used_percent = 0 if usage.total == 0 else ((usage.total - usage.free) / usage.total) * 100
-        return {
-            'free_gb': usage.free / (1024 ** 3),
-            'total_gb': usage.total / (1024 ** 3),
-            'used_percent': used_percent,
-        }
+        return disk_usage(self.dcim_directory)
 
     def is_disk_space_critical(self):
         try:

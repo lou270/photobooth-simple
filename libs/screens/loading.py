@@ -12,7 +12,7 @@ from libs.boot_splash import VEIL_OPACITY
 from libs.i18n import t
 from libs.kivywidgets import RoundedButton, short_side
 from libs.screens.base import BackgroundScreen
-from libs.screens.theme import CONFIRM_COLOR, LARGE_FONT, SMALL_FONT, wh_bind
+from libs.screens.theme import CONFIRM_COLOR, LARGE_FONT, SMALL_FONT, STEPPER_COLOR, wh_bind
 
 
 class StepBar(Widget):
@@ -94,7 +94,11 @@ class LoadingScreen(BackgroundScreen):
         layout.add_widget(self.caption)
 
         self.ok_button = None
+        self.service_button = None
         self._on_ok = None
+        # The way to the service screen, held here as the welcome screen
+        # holds its own: see PhotoboothApp._open_service_from_failure.
+        self.service_door = None
 
         self.add_widget(layout)
         self.layout = layout
@@ -105,33 +109,48 @@ class LoadingScreen(BackgroundScreen):
         self.caption.text = caption
         self.progress_bar.set_progress(progress)
 
-    def show_failure(self, title, message, ok_text, on_ok):
+    def show_failure(self, title, message, ok_text, on_ok, service_text=None, on_service=None):
         """Say why the booth cannot start, and wait for OK to call `on_ok`.
 
         Enter and space press OK too: the manager that maps them for the other
-        screens does not exist yet.
+        screens does not exist yet. `on_service`, when given, is a second
+        button, `service_text`, beside OK.
         """
         self._on_ok = on_ok
         self.title.text = title
         self.caption.text = message
         self.caption.color = (1, 1, 1, 1)
         self.layout.remove_widget(self.progress_bar)
-        self.ok_button = RoundedButton(
-            text=ok_text,
+        self.ok_button = self._button(ok_text, CONFIRM_COLOR, lambda *args: self._press_ok())
+        if on_service is not None:
+            self.service_button = self._button(service_text, STEPPER_COLOR, lambda *args: on_service())
+        Window.bind(on_key_down=self._on_key_down)
+        self._layout()
+
+    def _button(self, text, color, on_release):
+        button = RoundedButton(
+            text=text,
             size_hint=(None, None),
-            background_color=CONFIRM_COLOR,
+            background_color=color,
             font_size=SMALL_FONT(),
             bold=True,
             halign='center',
             valign='middle',
             **self._label_options
         )
-        wh_bind(self.ok_button, 'font_size', SMALL_FONT)
-        self.ok_button.bind(size=self.ok_button.setter('text_size'))
-        self.ok_button.bind(on_release=lambda *args: self._press_ok())
-        self.layout.add_widget(self.ok_button)
-        Window.bind(on_key_down=self._on_key_down)
-        self._layout()
+        wh_bind(button, 'font_size', SMALL_FONT)
+        button.bind(size=button.setter('text_size'))
+        button.bind(on_release=on_release)
+        self.layout.add_widget(button)
+        return button
+
+    def pause_keys(self):
+        """Enter and space no longer press OK: the service screen is up instead."""
+        Window.unbind(on_key_down=self._on_key_down)
+
+    def resume_keys(self):
+        if self._on_ok is not None:
+            Window.bind(on_key_down=self._on_key_down)
 
     def _on_key_down(self, window, keycode, *args):
         if keycode in (13, 32):  # ENTER / SPACE
@@ -187,6 +206,15 @@ class LoadingScreen(BackgroundScreen):
             self.caption.size = (width * 0.9, message_height)
             self.caption.text_size = self.caption.size
             self.caption.pos = (middle_x - self.caption.width / 2.0, middle_y - message_height)
-            self.ok_button.size = (min(width * 0.4, short_side(0.5)), short_side(0.1))
-            self.ok_button.pos = (middle_x - self.ok_button.width / 2.0,
-                                  self.caption.y - gap - self.ok_button.height)
+            button_width = min(width * 0.4, short_side(0.5))
+            buttons = [button for button in (self.service_button, self.ok_button) if button is not None]
+            if len(buttons) > 1:
+                # Side by side, OK on the right: the way out a guest who
+                # finds the booth like this is looking for.
+                button_width = min(button_width, (width * 0.9 - gap) / 2.0)
+            row_width = len(buttons) * button_width + (len(buttons) - 1) * gap
+            x = middle_x - row_width / 2.0
+            for button in buttons:
+                button.size = (button_width, short_side(0.1))
+                button.pos = (x, self.caption.y - gap - button.height)
+                x += button_width + gap

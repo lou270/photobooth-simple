@@ -306,8 +306,10 @@ def check_network(url, addresses, web_running, guests_need_it=False, fixed=False
         row.flag(severity, 'network.web_local_only')
     else:
         row.say('network.web_ok')
-    # The code guests are shown, to try with one's own phone.
-    row.offer('guest_qr')
+    # The code guests are shown, to try with one's own phone: once the pages
+    # it leads to answer.
+    if web_running:
+        row.offer('guest_qr')
     return row.done()
 
 

@@ -48,8 +48,17 @@ l'opérateur : état de la borne, horloge, redémarrage, extinction).
   `libs/booth_settings.py` (sans Kivy) dit quels champs du formulaire admin
   sont proposés, dans quel ordre, et comment un appui les fait avancer.
   L'enregistrement passe par `app.save_booth_settings`, puis
-  `request_restart`. Une nouvelle orientation est mise à l'essai
+  `request_restart`, sauf si tout ce qui a changé est dans `LIVE` (exposition,
+  niveaux des chevrons, compte à rebours) : `app.apply_live_settings` le prend
+  alors en compte à chaud. Le bouton Photo test essaie l'exposition affichée
+  avant qu'elle soit enregistrée ; Annuler ou quitter l'écran remet celle de
+  config.ini. Une nouvelle orientation est mise à l'essai
   (`libs/rotation_trial.py`) : la borne redémarrée demande de la garder.
+- Sur l'écran d'échec de démarrage, SERVICE ouvre l'écran de service hors du
+  `ScreenMgr` (`PhotoboothApp._open_service_from_failure`, `back` appelable).
+  Ce qui n'a pas démarré manque alors : `app.devices`, le stockage, le serveur
+  web. Tout ce que l'écran de service demande à l'application doit le
+  supporter.
 - Chaque ligne de l'écran de service porte les boutons que son état appelle
   (`ROW_ACTIONS` dans `service.py`, choisis par `Check.actions`). Un bouton
   passe par `ServiceScreen._act`, qui l'annonce sur la ligne puis dit comment

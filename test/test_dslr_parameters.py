@@ -239,3 +239,35 @@ def test_a_camera_busy_with_a_photo_is_not_waited_for():
     camera._camera_lock.acquire()
 
     assert camera.describe() == {'backend': 'gphoto2', 'responding': True}
+
+
+# --- an exposure tried from the service screen ---------------------------------
+
+def test_a_new_exposure_reaches_the_live_image_at_once_and_the_next_photo():
+    import threading
+    config = canon_config()
+    camera = camera_for(config)
+    camera._camera_lock = threading.Lock()
+    camera.dslr_capture_params = {'ISO': '400'}
+
+    camera.set_exposure({'ISO': '1600'}, {'ISO': '800', 'SHUTTERSPEED': '1/160'})
+
+    assert config.widgets['/main/imgsettings/iso'].value == '1600', 'the live image now'
+    assert camera.dslr_capture_params == {'ISO': '800', 'SHUTTERSPEED': '1/160'}, 'the photo at the next shot'
+
+
+def test_a_camera_doing_both_is_told_once():
+    from libs.device_utils import DeviceUtils
+
+    told = []
+
+    class Camera:
+        def set_exposure(self, liveview, capture):
+            told.append((liveview, capture))
+
+    devices = DeviceUtils.__new__(DeviceUtils)
+    devices._capture = devices._preview = Camera()
+
+    devices.set_exposure({'ISO': '1600'}, {'ISO': '800'})
+
+    assert told == [({'ISO': '1600'}, {'ISO': '800'})]

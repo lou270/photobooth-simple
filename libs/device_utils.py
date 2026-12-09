@@ -341,6 +341,14 @@ class Gphoto2Camera(Camera):
                 ignored.append(setting)
         return tuple(ignored)
 
+    def set_exposure(self, liveview_params, capture_params):
+        """Tried from the service screen: the next photo is taken with
+        `capture_params`, and the live image shows `liveview_params` now."""
+        self.dslr_liveview_params = dict(liveview_params or {})
+        self.dslr_capture_params = dict(capture_params or {})
+        with self._camera_lock:
+            self._set_parameters(self.dslr_liveview_params)
+
     def describe(self):
         """The body's own account of itself: model, exposure dial, battery.
 
@@ -1246,6 +1254,11 @@ class DeviceUtils:
 
     def wake_preview(self):
         return self._preview.wake_preview()
+
+    def set_exposure(self, liveview_params, capture_params):
+        """See Camera.set_exposure: told to each camera, once for a camera doing both."""
+        for camera in dict.fromkeys(camera for camera in (self._capture, self._preview) if camera is not None):
+            camera.set_exposure(liveview_params, capture_params)
 
     def capture(self, output_name, aspect_ratio=None, flash_fn=None):
         return self._capture.capture(output_name, aspect_ratio, self._zoom, flash_fn)

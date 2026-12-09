@@ -312,6 +312,8 @@ def configured(tmp_path, monkeypatch):
     app._printer_page_sizes = [('w288h432', '4x6'), ('w288h432-div2', '4x3*2'), ('w324h576', '4.5x8')]
     app.restarts = 0
     app.request_restart = lambda: setattr(app, 'restarts', app.restarts + 1)
+    app.COUNTDOWN = 5
+    app._dslr_liveview_params, app._dslr_capture_params = {}, {}
     return app, path
 
 
@@ -454,3 +456,169 @@ def test_a_booth_told_not_to_print_opens_no_print_queue(monkeypatch):
     app._build_devices()
 
     assert built['printing'] is False, "no name is not CUPS's default queue"
+
+
+# --- taken in without a restart ------------------------------------------------
+
+class Chevrons:
+    def __init__(self):
+        self.levels = []
+
+    def set_levels(self, idle_percent=None, countdown_percent=None):
+        self.levels.append((idle_percent, countdown_percent))
+
+
+def live_booth(tmp_path, devices=True):
+    app = booth(tmp_path)
+    app.COUNTDOWN = 5
+    app.chevrons = Chevrons()
+    app._dslr_liveview_params = {'ISO': '1600'}
+    app._dslr_capture_params = {'ISO': '400', 'SHUTTERSPEED': '1/125'}
+    app.exposures = []
+    if devices:
+        app.devices.set_exposure = lambda liveview, capture: app.exposures.append((dict(liveview), dict(capture)))
+    else:
+        app.devices = None
+    return app
+
+
+def test_the_countdown_is_taken_in_for_the_next_session(tmp_path):
+    app = live_booth(tmp_path)
+
+    app.apply_live_settings({('Capture', 'COUNTDOWN'): '8'})
+
+    assert app.COUNTDOWN == 8
+    assert app.chevrons.levels == [] and app.exposures == []
+
+
+def test_the_chevrons_change_level_at_once(tmp_path):
+    app = live_booth(tmp_path)
+
+    app.apply_live_settings({('Lights', 'CHEVRONS_IDLE_PERCENT'): '45', ('Lights', 'CHEVRONS_COUNTDOWN_PERCENT'): '80'})
+
+    assert app.chevrons.levels == [(45, 80)]
+
+
+def test_the_exposure_goes_to_the_camera(tmp_path):
+    app = live_booth(tmp_path)
+
+    app.apply_live_settings({('DSLR_Capture', 'ISO'): '800', ('DSLR_Liveview', 'ISO'): '1600'})
+
+    assert app.exposures == [({'ISO': '1600'}, {'ISO': '800', 'SHUTTERSPEED': '1/125'})]
+    assert app._dslr_capture_params['ISO'] == '800', 'kept for the camera rebuilt after a failed shot'
+
+
+def test_an_exposure_left_to_the_body_is_no_longer_set_by_the_booth(tmp_path):
+    app = live_booth(tmp_path)
+
+    app.apply_live_settings({('DSLR_Capture', 'SHUTTERSPEED'): ''})
+
+    assert app._dslr_capture_params == {'ISO': '400'}
+
+
+def test_an_exposure_already_set_is_not_sent_again(tmp_path):
+    """Every save sends the live settings: the camera is only asked when one moved."""
+    app = live_booth(tmp_path)
+
+    app.apply_live_settings({('DSLR_Capture', 'ISO'): '400', ('DSLR_Liveview', 'ISO'): '1600'})
+
+    assert app.exposures == []
+
+
+def test_a_booth_without_its_camera_takes_the_rest_in(tmp_path):
+    app = live_booth(tmp_path, devices=False)
+
+    app.apply_live_settings({('DSLR_Capture', 'ISO'): '800', ('Capture', 'COUNTDOWN'): '3'})
+
+    assert app.COUNTDOWN == 3 and app._dslr_capture_params['ISO'] == '800'
+
+
+def test_saving_only_what_is_taken_in_at_once_needs_no_restart(configured):
+    app, path = configured
+    app.COUNTDOWN = 5
+    app.chevrons = Chevrons()
+    app._dslr_liveview_params, app._dslr_capture_params = {}, {}
+    settings = BoothSettings(EXAMPLE, 'en')
+    settings.get('Capture', 'COUNTDOWN').step(+1)
+
+    assert app.save_booth_settings(settings) is False
+    assert app.COUNTDOWN == 6
+    assert 'COUNTDOWN = 6' in path.read_text(encoding='utf-8').splitlines()
+
+
+def test_saving_anything_else_needs_one(configured):
+    app, _path = configured
+    app.COUNTDOWN = 5
+    app.chevrons = Chevrons()
+    app._dslr_liveview_params, app._dslr_capture_params = {}, {}
+    settings = BoothSettings(EXAMPLE, 'en')
+    settings.get('Global', 'SHARE').toggle()
+
+    assert app.save_booth_settings(settings) is True
+
+
+# --- a booth that failed to start ----------------------------------------------
+
+def unstarted(tmp_path):
+    """The application as the startup failure leaves it: nothing opened past __init__."""
+    app = PhotoboothApp.__new__(PhotoboothApp)
+    app.devices = None
+    app.web_server = None
+    app.wifi_payload = None
+    app._public_url_override = None
+    app.PRINTER = 'photobooth'
+    app.DCIM_DIRECTORY = str(tmp_path)
+    return app
+
+
+def test_a_camera_never_opened_is_said_to_be_missing(tmp_path):
+    check = unstarted(tmp_path)._camera_health()
+
+    assert [fact.key for fact in check.facts] == ['camera.none']
+
+
+def test_a_print_queue_never_opened_says_why(tmp_path, monkeypatch):
+    monkeypatch.setattr(health, 'print_queue_problem', lambda name: (None, ''))
+
+    check = unstarted(tmp_path)._printer_health()
+
+    assert [fact.key for fact in check.facts] == ['printer.missing.not_opened']
+
+
+def test_the_disk_is_read_without_the_storage_open(tmp_path):
+    app = unstarted(tmp_path)
+    app.DISK_MIN_FREE_GB, app.DISK_MAX_USED_PERCENT, app.USB_EXPORT = 0.0, 100.0, False
+
+    check = app._storage_health()
+
+    assert check.facts[0].key in ('storage.free', 'storage.low', 'storage.full'), 'read, however full'
+
+
+def test_no_test_photo_without_a_camera(tmp_path):
+    assert not unstarted(tmp_path).can_take_test_photo()
+
+
+def test_the_service_screen_takes_the_failures_place_and_gives_it_back(tmp_path, monkeypatch):
+    from kivy.core.window import Window
+    from libs.screens.loading import LoadingScreen
+    from libs.screens.service import ServiceScreen
+
+    app = unstarted(tmp_path)
+    app.SERVICE_PIN = None
+    app.WEB_PORT, app.WEB_HOST, app.DATE_FORMAT = 80, '0.0.0.0', '%d/%m/%Y'
+    app.get_health_report = lambda: []
+    app.loading = LoadingScreen()
+    app.loading.show_failure('title', 'message', 'OK', lambda: None,
+                             service_text='SERVICE', on_service=app._open_service_from_failure)
+    Window.add_widget(app.loading)
+    try:
+        app.loading.service_button.dispatch('on_release')
+
+        service = next(child for child in Window.children if isinstance(child, ServiceScreen))
+        assert app.loading.parent is None
+        service.home_event(None)
+
+        assert service.parent is None and app.loading.parent is Window
+    finally:
+        app.loading.pause_keys()
+        Window.remove_widget(app.loading)

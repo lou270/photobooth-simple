@@ -253,18 +253,24 @@ class ServiceDoor:
     # for the next one. Not a setting: every key gives the delay back.
     KEYPAD_IDLE_SECONDS = 20
 
-    def __init__(self, screen, back=None, on_keypad_closed=None):
+    def __init__(self, screen, back=None, on_keypad_closed=None, app=None, enter=None):
         self.screen = screen
+        # The screen's own application, unless it has none to hand: the
+        # loading screen, which exists before the others.
+        self.app = app or screen.app
         self.popup = None
         self._back = back
         self._on_keypad_closed = on_keypad_closed
+        # How the service screen is shown, when not by the screen manager:
+        # see PhotoboothApp._open_service_from_failure.
+        self._enter_callback = enter
 
     @property
     def is_open(self):
         return self.popup is not None
 
     def open(self, *args):
-        app = self.screen.app
+        app = self.app
         if self.popup is not None:
             return
         if not app.SERVICE_PIN:
@@ -291,8 +297,11 @@ class ServiceDoor:
 
     def _enter(self):
         self.close()
+        if self._enter_callback is not None:
+            self._enter_callback()
+            return
         back = self._back() if self._back is not None else None
-        self.screen.app.transition_to(ScreenNames.SERVICE, back=back)
+        self.app.transition_to(ScreenNames.SERVICE, back=back)
 
 
 class LongPressCorner(Widget):
@@ -440,8 +449,12 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
             button.size_hint = (None, None)
             self.state_view.add_widget(button)
 
-        self.settings_view = BoothSettingsPanel(on_save=self._save_settings, on_reset_prints=self.reset_prints_event)
+        self.settings_view = BoothSettingsPanel(on_save=self._save_settings, on_reset_prints=self.reset_prints_event,
+                                                on_test_photo=self.try_exposure_event, on_cancel=self._untry_exposure)
         self._settings_loaded = False
+        # An exposure tried with a test photo and not saved yet: put back as
+        # saved when the changes are cancelled or the screen is left.
+        self._exposure_tried = False
 
         self.add_widget(self.layout)
         self.show_tab('state')
@@ -555,6 +568,7 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
             Logger.error('ServiceScreen: could not read the settings: %s', exc)
             settings = None
         self.settings_view.load(settings)
+        self.settings_view.offer_test_photo(self.app.can_take_test_photo())
         self._show_print_count()
 
     def _show_print_count(self):
@@ -570,21 +584,43 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
         self.settings_view.set_print_count(text)
 
     def _save_settings(self):
-        """Write the changes to config.ini, then restart: the booth reads them as it starts."""
+        """Write the changes to config.ini, then restart unless the booth took them all in at once."""
         panel = self.settings_view
         panel.set_saving(True)
         panel.say(t('service.settings.saving'))
         try:
-            self.app.save_booth_settings(panel.settings)
+            restart = self.app.save_booth_settings(panel.settings)
         except Exception as exc:
             Logger.error('ServiceScreen: could not save the settings: %s', exc)
             panel.set_saving(False)
             panel.say(t('service.settings.save_failed'), problem=True)
             return
+        # Saved: whatever was tried is what the booth now has.
+        self._exposure_tried = False
+        if not restart:
+            panel.saved()
+            panel.say(t('service.settings.applied'))
+            return
         panel.say(t('service.settings.restarting'))
         # Nothing to walk away from: the application is about to stop.
         self._stop_home_timeout()
         self.app.request_restart()
+
+    def try_exposure_event(self):
+        """A test photo with the exposure shown, saved or not: how one is found by trying."""
+        Logger.info('ServiceScreen: try_exposure_event().')
+        settings = self.settings_view.settings
+        if settings is not None and any(setting.live and setting.changed for setting in settings):
+            self.app.apply_live_settings(settings.live_values())
+            self._exposure_tried = True
+        self.test_photo_event(None)
+
+    def _untry_exposure(self):
+        """Back to the exposure config.ini holds, after one tried and not kept."""
+        settings = self.settings_view.settings
+        if self._exposure_tried and settings is not None:
+            self.app.apply_live_settings(settings.live_values(saved=True))
+        self._exposure_tried = False
 
     def reset_prints_event(self):
         Logger.info('ServiceScreen: reset_prints_event().')
@@ -625,7 +661,9 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
         """(steps, title, hint) for the codes that lead a phone to the admin pages."""
         steps, title, hint = self.app.get_qr_invitation(
             self.app.get_public_url('/admin'), title_key='service.admin_qr.title')
-        if not self.app.is_admin_enabled():
+        if not self.app.is_web_server_running():
+            hint = t('service.admin_qr.not_running')
+        elif not self.app.is_admin_enabled():
             hint = t('service.admin_qr.closed')
         return steps, title, hint
 
@@ -645,6 +683,7 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
             Clock.unschedule(clock)
         self._note_clocks = {}
         self.settings_view.stop()
+        self._untry_exposure()
         self._close_popup()
 
     def on_touch_down(self, touch):
@@ -655,6 +694,11 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
 
     def _leave(self):
         self._stop_home_timeout()
+        if callable(self._back):
+            # Shown outside the screen manager, by whoever knows how to put
+            # back what was there.
+            self._back()
+            return
         screen, kwargs = self._back or (ScreenNames.START, {})
         self.app.transition_to(screen, **kwargs)
 

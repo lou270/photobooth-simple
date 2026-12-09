@@ -58,6 +58,19 @@ STEPS = {
     ('Print', 'MAX_PRINTS'): {'step': 10, 'max': 5000},
 }
 
+# What the booth takes in as soon as it is saved, without a restart: the
+# settings an operator tries by hand until the photos look right. The rest is
+# read as the booth starts.
+LIVE = frozenset((
+    ('Capture', 'COUNTDOWN'),
+    ('DSLR_Capture', 'ISO'),
+    ('DSLR_Capture', 'SHUTTERSPEED'),
+    ('DSLR_Capture', 'APERTURE'),
+    ('DSLR_Liveview', 'ISO'),
+    ('Lights', 'CHEVRONS_IDLE_PERCENT'),
+    ('Lights', 'CHEVRONS_COUNTDOWN_PERCENT'),
+))
+
 # The fields the form takes as free text and the booth as a choice among what
 # it found: `choices` given to BoothSettings carries their lists.
 FOUND_ON_SITE = (('Print', 'PRINTER_MEDIA'), ('Remote', 'REMOTE_URL'))
@@ -156,6 +169,11 @@ class Setting:
     @property
     def changed(self):
         return self.value != self.saved
+
+    @property
+    def live(self):
+        """Taken in by the booth as soon as it is saved: see LIVE."""
+        return self.key in LIVE
 
     @property
     def on(self):
@@ -261,6 +279,14 @@ class BoothSettings:
 
     def changed(self):
         return [setting for setting in self if setting.changed]
+
+    def needs_restart(self):
+        """Whether a change waiting can only be taken in by starting the booth again."""
+        return any(not setting.live for setting in self.changed())
+
+    def live_values(self, saved=False):
+        """{key: value} of the settings the booth takes in live, as shown or as saved."""
+        return {setting.key: setting.saved if saved else setting.value for setting in self if setting.live}
 
     def revert(self):
         for setting in self:

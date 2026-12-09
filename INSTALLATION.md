@@ -442,6 +442,11 @@ set `REMOTE_URL` to the right address. On a network without internet, Android
 may quietly move the phone back onto mobile data - the capture page tells
 guests how to stay connected.
 
+**The booth says it cannot start.** **SERVICE**, beside **OK**, opens the
+service screen as far as the booth got: its **Log** says what failed (a camera
+switched off, a mistake in `config.ini`), and its Settings tab, the clock and
+switching off all work. **OK** then restarts the booth.
+
 **The service screen does not open.** It is a three-second hold on the top
 right corner of the welcome screen, not a tap. A keypad that answers "SERVICE_PIN
 must be 4 to 8 digits" means the code in `config.ini` is not one a keypad can

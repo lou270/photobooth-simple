@@ -44,6 +44,7 @@ from kivy.uix.screenmanager import FadeTransition
 import libs.config as config_module
 from libs.config import is_valid_service_pin, load_config
 from libs.core import ProcessRunner, SessionStorage
+from libs.core.storage import disk_usage
 from libs.device_utils import CupsPrinter, DeviceUtils
 from libs.file_utils import FileUtils
 from libs.imaging import DEFAULT_FILTER, apply_filter, apply_filter_to_file
@@ -234,6 +235,10 @@ class PhotoboothApp(App):
         self.usb_transfer = None
         self.web_server = None
         self.devices = None
+        # Read with the storage, and asked for by the service screen before:
+        # from a booth that failed to start, the codes carry the address alone.
+        self.wifi_payload = None
+        self._public_url_override = None
         self.ringled = RINGLED
         self.chevrons = CHEVRONS
 
@@ -318,13 +323,41 @@ class PhotoboothApp(App):
         self._announce_startup_step()
 
     def _show_startup_failure(self, message):
-        """Say why the booth cannot start, and restart it once OK is pressed."""
+        """Say why the booth cannot start, and restart it once OK is pressed.
+
+        SERVICE beside OK opens the service screen there and then, with what
+        did start: the log says why, and the booth can be switched off
+        properly or its settings changed, with no laptop.
+        """
         self.loading.show_failure(
             i18n.t('loading.failed.title'),
             message,
             i18n.t('loading.failed.ok'),
             self.request_restart,
+            service_text=i18n.t('loading.failed.service'),
+            on_service=self._open_service_from_failure,
         )
+
+    def _open_service_from_failure(self):
+        """The service screen in place of the startup failure, with no screen manager to hold it."""
+        from libs.screens.service import ServiceDoor, ServiceScreen
+        loading = self.loading
+
+        def enter():
+            service = ServiceScreen(self, name='service')
+            loading.pause_keys()
+            Window.remove_widget(loading)
+            Window.add_widget(service)
+            service.on_entry({'back': lambda: back(service)})
+
+        def back(service):
+            service.on_exit()
+            Window.remove_widget(service)
+            Window.add_widget(loading)
+            loading.resume_keys()
+
+        loading.service_door = ServiceDoor(loading, app=self, enter=enter)
+        loading.service_door.open()
 
     def _build_devices(self):
         return DeviceUtils(
@@ -646,6 +679,11 @@ class PhotoboothApp(App):
         web_server = getattr(self, 'web_server', None)
         return web_server is not None and web_server.admin_password is not None
 
+    def is_web_server_running(self):
+        """Whether the pages answer at all: not on a booth that failed before starting them."""
+        web_server = getattr(self, 'web_server', None)
+        return web_server is not None and web_server.server is not None
+
     def get_health_report(self):
         """How each part of the booth is doing, as libs/health.py judges it.
 
@@ -671,38 +709,45 @@ class PhotoboothApp(App):
         return report
 
     def _camera_health(self):
+        if self.devices is None:
+            # The startup failed before the camera was opened, or opening it
+            # is what failed.
+            return health.check_camera(None)
         return health.check_camera(*self.devices.describe_cameras())
 
     def _printer_health(self):
         if not self.PRINTER:
             return health.check_printer(None, switched_off=bool(self.PRINTER_QUEUE))
-        info = self.devices.describe_printer()
+        info = self.devices.describe_printer() if self.devices is not None else None
         missing = None
         if info is None:
             # No queue when the booth started. CUPS knowing it now means the
-            # printer was registered since: only a restart picks it up.
-            missing = health.print_queue_problem(self.PRINTER)[0] or 'not_at_start'
-        return health.check_printer(self.PRINTER, info, missing=missing, prints=self.get_print_limit_info())
+            # printer was registered since: only a restart picks it up. Or the
+            # booth stopped starting before it opened one.
+            started = 'not_at_start' if self.devices is not None else 'not_opened'
+            missing = health.print_queue_problem(self.PRINTER)[0] or started
+        # The count is kept with the storage, which a failed start may not have reached.
+        prints = self.get_print_limit_info() if getattr(self, 'stats_store', None) is not None else None
+        return health.check_printer(self.PRINTER, info, missing=missing, prints=prints)
 
     def _network_health(self):
-        web_server = self.web_server
         return health.check_network(
             self.get_public_url('/'),
             health.list_addresses(),
-            web_running=web_server is not None and web_server.server is not None,
+            web_running=self.is_web_server_running(),
             guests_need_it=bool(self.SHARE or self.REMOTE_CAPTURE),
-            fixed=bool(self._public_url_override),
+            fixed=bool(getattr(self, '_public_url_override', None)),
             local_only=self.WEB_HOST in ('127.0.0.1', 'localhost', '::1'),
         )
 
     def _storage_health(self):
         try:
-            usage = self.storage.get_disk_usage()
+            usage = disk_usage(self.DCIM_DIRECTORY)
         except OSError as exc:
             Logger.warning('PhotoboothApp: disk usage check failed: %s', exc)
             usage = None
         try:
-            sessions = sum(1 for entry in os.scandir(self.save_directory) if entry.is_dir())
+            sessions = sum(1 for entry in os.scandir(os.path.join(self.DCIM_DIRECTORY, 'save')) if entry.is_dir())
         except OSError:
             sessions = None
         drives = len(UsbTransfer.get_current_removable_media()) if self.USB_EXPORT else 0
@@ -890,7 +935,8 @@ class PhotoboothApp(App):
         """
         changed = settings.changed()
         if not changed:
-            return
+            return False
+        restart = settings.needs_restart()
         content = settings.apply_to(self._read_config_text())
         FileUtils.write_text(config_module.CONFIG_PATH, content)
         rotation = settings.get('Global', 'ROTATION')
@@ -899,6 +945,50 @@ class PhotoboothApp(App):
         Logger.info('PhotoboothApp: settings changed at the booth: %s',
                     ', '.join(f'{section}.{option}' for section, option in (setting.key for setting in changed)))
         settings.mark_saved()
+        self.apply_live_settings(settings.live_values())
+        return restart
+
+    def apply_live_settings(self, values):
+        """Take in at once the settings booth_settings.LIVE names: {(section, option): text}.
+
+        The countdown is read as each one starts; the chevrons change level
+        now; the exposure goes to the camera, the live image's at once and the
+        photo's for the next shot. Also how the service screen tries an
+        exposure before it is saved, and puts the saved one back after.
+        """
+        def number(key, current):
+            try:
+                return int(values[key]) if key in values else current
+            except ValueError:
+                return current
+
+        self.COUNTDOWN = number(('Capture', 'COUNTDOWN'), self.COUNTDOWN)
+        idle = number(('Lights', 'CHEVRONS_IDLE_PERCENT'), None)
+        countdown = number(('Lights', 'CHEVRONS_COUNTDOWN_PERCENT'), None)
+        if idle is not None or countdown is not None:
+            self.chevrons.set_levels(idle_percent=idle, countdown_percent=countdown)
+
+        exposure = {'DSLR_Liveview': self._dslr_liveview_params, 'DSLR_Capture': self._dslr_capture_params}
+        changed = False
+        for (section, option), value in values.items():
+            params = exposure.get(section)
+            if params is None or params.get(option, '') == value:
+                continue
+            changed = True
+            # Empty leaves the body as it is set, as config.ini reads it.
+            if value and value.upper() != 'NONE':
+                params[option] = value
+            else:
+                params.pop(option, None)
+        if changed and self.devices is not None:
+            try:
+                self.devices.set_exposure(self._dslr_liveview_params, self._dslr_capture_params)
+            except Exception as exc:
+                Logger.warning('PhotoboothApp: could not set the camera exposure: %s', exc)
+
+    def can_take_test_photo(self):
+        """Whether there is a camera to take one with: not on a booth that failed to open it."""
+        return self.devices is not None
 
     def reset_print_counter(self):
         """Count the prints from zero again: a new roll, or the evening after a rehearsal."""
@@ -1098,7 +1188,9 @@ class PhotoboothApp(App):
         booth that joins its network after the application has started would
         otherwise hand out the loopback address all evening.
         """
-        return build_url(self.WEB_PORT, path, host=self.WEB_HOST, override=self._public_url_override)
+        # The override is read with the storage: a booth that failed to start
+        # before it has none yet, and derives the address.
+        return build_url(self.WEB_PORT, path, host=self.WEB_HOST, override=getattr(self, '_public_url_override', None))
 
     def get_remote_url(self):
         return self.get_public_url('/remote')

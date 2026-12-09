@@ -310,7 +310,10 @@ session like anywhere else; only the hold opens the way in. With `SERVICE_PIN`
 set (4 to 8 digits), a keypad asks for the code first, and five wrong codes
 lock it for five minutes. An error that waits for an operator - a full disk, a
 camera that would not come back - shows a **SERVICE** button beside
-**RESTART**, behind the same code.
+**RESTART**, behind the same code. So does a booth that cannot start, beside
+**OK**: the service screen then shows what did start, its **Log** says why the
+rest did not, and the booth can be switched off properly or its settings
+changed before **OK** tries again.
 
 **What it shows.** One row per part of the booth, refreshed every few seconds,
 each with a line saying what is wrong and, on its right, the buttons that state
@@ -382,9 +385,17 @@ wiring stay with the admin pages.
 | Screen | Language; orientation |
 
 A changed setting says **changed** until it is saved, and the footer counts the
-changes. **Save and restart** writes them to `config.ini` - onto the file as it
-is then, so what the admin page saved meanwhile is kept - and restarts the
-booth, which reads its settings as it starts. **Cancel** puts every value back.
+changes. Saving writes them to `config.ini` - onto the file as it is then, so
+what the admin page saved meanwhile is kept. **Cancel** puts every value back.
+
+What an operator adjusts by trying is taken in at once, without a restart: the
+exposure (the photo's ISO, shutter speed and aperture, the preview's ISO), the
+chevrons' levels and the countdown. The button then reads **Save**; once
+anything else has changed it reads **Save and restart**, and the booth restarts
+to read its settings. **Test photo**, beside it, takes a photo with the
+exposure shown, saved or not: an exposure is found by trying one, looking, and
+trying the next. One tried and not saved is put back when the changes are
+cancelled or the screen is left.
 
 A new orientation is on trial: once the booth has restarted into it, it asks
 whether to keep it, and goes back to the previous one by itself after twenty

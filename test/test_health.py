@@ -338,7 +338,7 @@ def fact_keys_in_the_code():
     found.update(f'camera.backend.{name}' for name in ('gphoto2', 'picamera2', 'opencv', 'unknown'))
     # Only a Pi camera or a webcam ever shows the preview for another camera.
     found.update(f'camera.preview.{name}' for name in ('picamera2', 'opencv', 'unknown'))
-    found.update(f'printer.missing.{name}' for name in ('no_cups', 'unreachable', 'no_queue', 'not_at_start', 'unknown'))
+    found.update(f'printer.missing.{name}' for name in ('no_cups', 'unreachable', 'no_queue', 'not_at_start', 'not_opened', 'unknown'))
     found.update(f'printer.problem.{name}' for name in ('paper', 'ribbon', 'jam', 'cover', 'stopped', 'unavailable', 'paused'))
     found.update(f'network.address_{kind}' for kind in ('cable', 'wifi'))
     found.update(f'lights.ring_missing.{name}' for name in ('no_spidev', 'no_spi_device', 'unknown'))
@@ -417,10 +417,11 @@ def test_a_printer_the_booth_does_not_have_offers_nothing():
     assert health.check_printer('photobooth', None, missing='no_queue').actions == ()
 
 
-def test_the_guests_code_can_always_be_shown():
-    check = health.check_network('http://192.168.8.20/', [('eth0', '192.168.8.20')], web_running=True)
+def test_the_guests_code_is_shown_once_the_pages_answer():
+    addresses = [('eth0', '192.168.8.20')]
 
-    assert check.actions == ('guest_qr',)
+    assert health.check_network('http://192.168.8.20/', addresses, web_running=True).actions == ('guest_qr',)
+    assert health.check_network('http://192.168.8.20/', addresses, web_running=False).actions == ()
 
 
 def test_only_lights_that_are_driven_can_be_tested():

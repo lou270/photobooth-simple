@@ -456,3 +456,37 @@ def test_full_power_reaches_the_rp2040_as_its_top_value():
 def test_the_firmware_passes_full_power_through_untouched(firmware):
     firmware.handle(b'L 65535 65535 65535')
     assert [row.duty for row in firmware.rows] == [65535, 65535, 65535]
+
+
+# --- levels tried from the service screen ---------------------------------------
+
+def test_a_new_rest_level_shows_at_once():
+    chevrons, rows = make_chevrons(idle_percent=30)
+
+    chevrons.set_levels(idle_percent=60)
+
+    assert [row.value for row in rows] == pytest.approx([0.6 ** GAMMA] * 3)
+
+
+def test_a_new_countdown_level_is_used_by_the_next_countdown():
+    chevrons, rows = make_chevrons(idle_percent=30)
+
+    chevrons.set_levels(countdown_percent=50)
+    chevrons.show_countdown(1)
+
+    assert [row.value for row in rows] == pytest.approx([0.5 ** GAMMA] * 3)
+
+
+def test_the_rp2040_falls_back_to_the_new_rest_level():
+    """A booth that goes quiet must not leave the chevrons at the old one."""
+    port = FakePort()
+    chevrons = make_serial_chevrons(port, idle_percent=30)
+
+    chevrons.set_levels(idle_percent=60)
+
+    ambient = str(round(0.6 ** GAMMA * 65535))
+    assert f'I {ambient} {ambient} {ambient}' in port.lines
+
+
+def test_chevrons_that_are_not_there_take_new_levels_quietly():
+    NullChevrons().set_levels(idle_percent=60, countdown_percent=50)

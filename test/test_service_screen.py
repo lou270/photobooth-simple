@@ -30,7 +30,7 @@ from libs.i18n import t
 from libs.login_throttle import LoginThrottle
 from libs.screens import ErrorScreen, ScreenNames, ServiceScreen, StartScreen
 from libs.problem_log import Entry
-from libs.screens.popups import CARD_ERROR_COLOR, ChoicePopup, ClockPopup, LogPopup, PinPopup, PhotoTestPopup
+from libs.screens.popups import CARD_ERROR_COLOR, ChoicePopup, ClockPopup, LogPopup, PhotoTestPopup, PinPopup
 from libs.screens.service import LongPressCorner, ServiceDoor, word_facts
 from libs.system_control import DENIED, Result
 from libs.timings import TIMINGS
@@ -148,8 +148,23 @@ class Booth:
     def save_booth_settings(self, settings):
         if self.saved is False:
             raise OSError('read-only file system')
+        restart = settings.needs_restart()
         self.saved = [setting.key for setting in settings.changed()]
         settings.mark_saved()
+        return restart
+
+    applied = None
+    camera = True
+    web = True
+
+    def apply_live_settings(self, values):
+        self.applied = dict(values)
+
+    def can_take_test_photo(self):
+        return self.camera
+
+    def is_web_server_running(self):
+        return self.web
 
     def get_print_limit_info(self):
         return self.prints
@@ -679,15 +694,36 @@ def test_cancel_puts_every_value_back(tuning):
     assert tuning.rows[0].toggle.active, 'and the rows on screen show it'
 
 
+def toggle_row(panel, section, option):
+    panel.show_category(next(name for name, settings in panel.settings.categories
+                             if any(setting.key == (section, option) for setting in settings)))
+    return next(row for row in panel.rows if getattr(row, 'setting', None) and row.setting.key == (section, option))
+
+
 def test_saving_writes_the_changes_then_restarts_the_booth(shown, tuning):
-    tuning.rows[0]._step(+1)
+    toggle_row(tuning, 'Global', 'SHARE')._flip()
+    assert tuning.btn_save.text == t('service.settings.save')
 
     tuning.btn_save.dispatch('on_release')
 
-    assert shown.app.saved == [('Capture', 'COUNTDOWN')]
+    assert shown.app.saved == [('Global', 'SHARE')]
     assert shown.app.restarts == 1
     assert tuning.status.text == t('service.settings.restarting')
     assert shown._home_timeout_clock is None
+
+
+def test_what_the_booth_takes_in_at_once_is_saved_without_a_restart(shown, tuning):
+    """The exposure, the chevrons, the countdown: tried by hand until right."""
+    tuning.rows[0]._step(+1)
+    tuning.rows[1]._step(+1)
+    assert tuning.btn_save.text == t('service.settings.save_live')
+
+    tuning.btn_save.dispatch('on_release')
+
+    assert shown.app.restarts == 0
+    assert tuning.status.text == t('service.settings.applied')
+    assert tuning.rows[1].badge.parent is None, 'saved: nothing is waiting any more'
+    assert shown._home_timeout_clock is not None, 'the screen stays, and so does its walk-away delay'
 
 
 def test_settings_that_cannot_be_saved_say_so_and_stay_as_they_were(shown, tuning):
@@ -748,6 +784,95 @@ def test_leaving_the_tab_lets_go_of_a_held_button(shown, tuning):
     assert countdown._repeat._clock is None
 
 
+# --- an exposure tried before it is saved ---------------------------------------
+
+def test_a_test_photo_from_the_settings_tries_the_exposure_shown(shown, tuning):
+    tuning.rows[1]._step(+1)
+
+    tuning.btn_test_photo.dispatch('on_release')
+
+    assert shown.app.applied[('DSLR_Capture', 'ISO')] == '800'
+    assert isinstance(shown.popup, PhotoTestPopup)
+
+
+def test_with_nothing_changed_a_test_photo_changes_nothing(shown, tuning):
+    tuning.btn_test_photo.dispatch('on_release')
+
+    assert shown.app.applied is None
+
+
+def test_an_exposure_tried_then_cancelled_is_put_back(shown, tuning):
+    tuning.rows[1]._step(+1)
+    tuning.btn_test_photo.dispatch('on_release')
+    shown._close_popup()
+
+    tuning.cancel()
+
+    assert shown.app.applied[('DSLR_Capture', 'ISO')] == '400'
+
+
+def test_an_exposure_tried_and_left_is_put_back(shown, tuning):
+    """The walk-away delay must not leave the evening on an exposure nobody kept."""
+    tuning.rows[1]._step(+1)
+    tuning.btn_test_photo.dispatch('on_release')
+
+    shown.on_exit()
+
+    assert shown.app.applied[('DSLR_Capture', 'ISO')] == '400'
+
+
+def test_an_exposure_tried_then_saved_stays(shown, tuning):
+    tuning.rows[1]._step(+1)
+    tuning.btn_test_photo.dispatch('on_release')
+    shown._close_popup()
+    tuning.btn_save.dispatch('on_release')
+    shown.app.applied = None
+
+    shown.on_exit()
+
+    assert shown.app.applied is None
+
+
+def test_no_test_photo_where_there_is_no_camera(shown):
+    shown.app.camera = False
+
+    shown.show_tab('settings')
+
+    assert shown.settings_view.btn_test_photo.parent is None
+
+
+# --- outside the screen manager ------------------------------------------------
+
+def test_a_screen_shown_by_hand_is_left_by_hand():
+    """From a booth that failed to start: no screen manager to go back through."""
+    screen = service()
+    left = []
+    screen.on_entry({'back': lambda: left.append(1)})
+
+    screen.home_event(None)
+
+    assert left == [1] and screen.app.transitions == []
+    screen.on_exit()
+
+
+def test_admin_pages_that_do_not_run_are_said_to_be_down():
+    booth = Booth()
+    booth.web = False
+
+    _steps, _title, hint = service(booth)._admin_invitation()
+
+    assert hint == t('service.admin_qr.not_running')
+
+
+def test_a_door_given_its_own_way_in_takes_it():
+    host = Host(pin=None)
+    entered = []
+
+    ServiceDoor(host, app=host.app, enter=lambda: entered.append(1)).open()
+
+    assert entered == [1] and host.app.transitions == []
+
+
 @pytest.mark.parametrize('width, height', [(1024, 600), (600, 1024), (1920, 1080)])
 def test_the_settings_stay_on_the_screen_and_off_each_other(width, height):
     screen = service(width=width, height=height)
@@ -768,7 +893,11 @@ def test_the_settings_stay_on_the_screen_and_off_each_other(width, height):
             assert row.title.right <= control.x, f'{row.title.text} runs into its control'
     minuses = [row.minus.x for row in panel._rows_for('capture') if getattr(row, 'minus', None)]
     assert len(set(minuses)) == 1, 'the minuses line up down the screen'
-    assert 0 < panel.btn_cancel.x < panel.btn_save.x and panel.btn_save.right < width
+    footer = [panel.btn_cancel, panel.btn_test_photo, panel.btn_save]
+    assert 0 < footer[0].x and footer[-1].right < width
+    for left, right in zip(footer, footer[1:]):
+        assert left.right < right.x
+    assert panel.status.width > 0 and (panel.status.right <= footer[0].x or panel.status.y >= footer[0].top)
     screen.on_exit()
 
 

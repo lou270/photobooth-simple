@@ -15,7 +15,8 @@
       "config_encoding": "Le fichier config.ini n'est pas enregistré en UTF-8.\nRéenregistrez-le en UTF-8, puis appuyez sur OK pour relancer.",
       "config_duplicate": "Dans config.ini, l'option {option} apparaît deux fois (ligne {line}).\nSupprimez l'une des deux, puis appuyez sur OK pour relancer.",
       "config_line": "Le fichier config.ini contient une erreur à la ligne {line}.\nCorrigez-la, puis appuyez sur OK pour relancer.",
-      "ok": "OK"
+      "ok": "OK",
+      "service": "SERVICE"
     }
   },
   "start": {
@@ -140,7 +141,8 @@
           "unreachable": "CUPS ne répond pas",
           "no_queue": "aucune file « {name} » dans CUPS",
           "not_at_start": "la file {name} est apparue après le démarrage : redémarrer l'appli",
-          "unknown": "imprimante {name} introuvable"
+          "unknown": "imprimante {name} introuvable",
+          "not_opened": "la borne s'est arrêtée avant d'ouvrir la file {name}"
         },
         "problem": {
           "paper": "plus de papier",
@@ -258,7 +260,8 @@
     },
     "admin_qr": {
       "title": "PAGES D'ADMINISTRATION",
-      "closed": "Administration fermée : définissez d'abord ADMIN_PASSWORD."
+      "closed": "Administration fermée : définissez d'abord ADMIN_PASSWORD.",
+      "not_running": "Les pages d'administration ne tournent pas : la borne s'est arrêtée avant de les démarrer."
     },
     "notes": {
       "reconnecting": "Reconnexion de l'appareil photo…",
@@ -438,7 +441,9 @@
             "hint": "Les rangées qui s'allument"
           }
         }
-      }
+      },
+      "save_live": "Enregistrer",
+      "applied": "Enregistré, et pris en compte sans redémarrer."
     },
     "reset_prints": {
       "title": "Recompter les tirages à partir de zéro ?",

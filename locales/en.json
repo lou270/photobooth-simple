@@ -15,7 +15,8 @@
       "config_encoding": "The config.ini file is not saved as UTF-8.\nSave it again as UTF-8, then press OK to restart.",
       "config_duplicate": "In config.ini, the option {option} appears twice (line {line}).\nRemove one of them, then press OK to restart.",
       "config_line": "The config.ini file has an error on line {line}.\nFix it, then press OK to restart.",
-      "ok": "OK"
+      "ok": "OK",
+      "service": "SERVICE"
     }
   },
   "start": {
@@ -140,7 +141,8 @@
           "unreachable": "CUPS does not answer",
           "no_queue": "CUPS has no queue called {name}",
           "not_at_start": "the queue {name} appeared after the booth started: restart the app",
-          "unknown": "printer {name} not found"
+          "unknown": "printer {name} not found",
+          "not_opened": "the booth stopped starting before opening the queue {name}"
         },
         "problem": {
           "paper": "out of paper",
@@ -258,7 +260,8 @@
     },
     "admin_qr": {
       "title": "ADMIN PAGES",
-      "closed": "Admin pages are closed: set ADMIN_PASSWORD first."
+      "closed": "Admin pages are closed: set ADMIN_PASSWORD first.",
+      "not_running": "The admin pages are not running: the booth stopped starting before them."
     },
     "notes": {
       "reconnecting": "Reconnecting the camera…",
@@ -438,7 +441,9 @@
             "hint": "The rows that light up"
           }
         }
-      }
+      },
+      "save_live": "Save",
+      "applied": "Saved, and taken in without a restart."
     },
     "reset_prints": {
       "title": "Count the prints from zero?",

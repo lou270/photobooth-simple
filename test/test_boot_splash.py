@@ -114,7 +114,7 @@ def test_the_theme_files_have_unix_line_endings(tmp_path):
 # --- the application's loading screen ---------------------------------------
 
 STARTUP_KEYS = ('title', 'camera', 'templates', 'storage', 'services', 'screens', 'failed')
-FAILURE_KEYS = ('title', 'camera', 'generic', 'ok',
+FAILURE_KEYS = ('title', 'camera', 'generic', 'ok', 'service',
                 'config', 'config_missing', 'config_encoding', 'config_duplicate', 'config_line')
 
 
@@ -133,8 +133,9 @@ class FakeLoading:
     def show_step(self, caption, progress):
         self.shown.append((caption, progress))
 
-    def show_failure(self, title, message, ok_text, on_ok):
+    def show_failure(self, title, message, ok_text, on_ok, service_text=None, on_service=None):
         self.failure = (title, message, ok_text, on_ok)
+        self.service = (service_text, on_service)
 
 
 class FakeWindow:
@@ -242,6 +243,55 @@ def test_the_failure_ok_button_restarts_once():
     Window.dispatch('on_key_down', 13, 0, '', [])
     screen.ok_button.dispatch('on_release')
     assert presses == [True]
+
+
+def failure_with_service(width=1024, height=600):
+    from kivy.core.window import Window
+    from libs.screens.loading import LoadingScreen
+
+    Window.size = (width, height)
+    screen = LoadingScreen()
+    screen.size = (width, height)
+    screen.layout.size = (width, height)
+    presses = []
+    screen.show_failure('title', 'message', 'OK', lambda: presses.append('ok'),
+                        service_text='SERVICE', on_service=lambda: presses.append('service'))
+    return screen, presses
+
+
+@pytest.mark.parametrize('width, height', [(1024, 600), (600, 1024)])
+def test_a_failure_offers_the_service_screen_beside_ok(width, height):
+    screen, presses = failure_with_service(width, height)
+
+    service, ok = screen.service_button, screen.ok_button
+    assert service.right < ok.x, 'side by side, OK on the right'
+    assert service.y == ok.y and 0 <= service.x and ok.right <= width
+    service.dispatch('on_release')
+    assert presses == ['service']
+    screen.pause_keys()
+
+
+def test_the_keys_leave_ok_alone_while_the_service_screen_is_up():
+    from kivy.core.window import Window
+    screen, presses = failure_with_service()
+
+    screen.pause_keys()
+    Window.dispatch('on_key_down', 13, 0, '', [])
+    assert presses == []
+
+    screen.resume_keys()
+    Window.dispatch('on_key_down', 13, 0, '', [])
+    assert presses == ['ok']
+
+
+def test_a_failure_without_a_service_screen_shows_ok_alone():
+    from libs.screens.loading import LoadingScreen
+
+    screen = LoadingScreen()
+    screen.show_failure('title', 'message', 'OK', lambda: None)
+
+    assert screen.service_button is None
+    screen.pause_keys()
 
 
 def config_error(body):

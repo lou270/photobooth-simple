@@ -238,3 +238,31 @@ def test_once_saved_nothing_is_waiting_any_more():
 
     assert booth.changed() == []
     assert booth.apply_to(EXAMPLE) == EXAMPLE
+
+
+# --- taken in without a restart ------------------------------------------------
+
+def test_the_exposure_the_chevrons_and_the_countdown_need_no_restart():
+    booth = settings()
+    booth.get('DSLR_Capture', 'ISO').step(+1)
+    booth.get('Lights', 'CHEVRONS_IDLE_PERCENT').step(+1)
+    booth.get('Capture', 'COUNTDOWN').step(+1)
+
+    assert not booth.needs_restart()
+
+
+def test_anything_else_does():
+    booth = settings()
+    booth.get('DSLR_Capture', 'ISO').step(+1)
+    booth.get('Global', 'SHARE').toggle()
+
+    assert booth.needs_restart()
+
+
+def test_the_live_values_are_the_ones_shown_or_the_ones_saved():
+    booth = settings()
+    booth.get('DSLR_Capture', 'ISO').step(+1)
+
+    assert booth.live_values()[('DSLR_Capture', 'ISO')] == '800'
+    assert booth.live_values(saved=True)[('DSLR_Capture', 'ISO')] == '400'
+    assert ('Global', 'SHARE') not in booth.live_values()

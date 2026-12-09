@@ -379,13 +379,16 @@ class BoothSettingsPanel(FloatLayout):
     +-------------------------------------------------+
 
     `on_save()` and `on_reset_prints()` are the screen's: saving restarts the
-    booth, and the print count is reset only once asked twice.
+    booth unless it took every change in at once, and the print count is reset
+    only once asked twice. `on_test_photo()` takes a photo with the exposure
+    shown, saved or not; `on_cancel()` is told when the changes are dropped.
     """
 
-    def __init__(self, on_save, on_reset_prints, **kwargs):
+    def __init__(self, on_save, on_reset_prints, on_test_photo=None, on_cancel=None, **kwargs):
         super(BoothSettingsPanel, self).__init__(**kwargs)
         self._on_save = on_save
         self._on_reset_prints = on_reset_prints
+        self._on_cancel = on_cancel
         self.settings = None
         self.category = None
         self.rows = []
@@ -402,10 +405,15 @@ class BoothSettingsPanel(FloatLayout):
         self.message = Label(size_hint=(None, None), halign='center', valign='middle', color=ROW_MUTED_COLOR)
         self.status = Label(size_hint=(None, None), halign='left', valign='middle', color=ROW_MUTED_COLOR)
         self.btn_cancel = make_text_button(t('service.settings.cancel'), STEPPER_COLOR, self.cancel)
+        self.btn_test_photo = make_text_button(t('service.actions.test_photo'), STEPPER_COLOR,
+                                               lambda obj: on_test_photo() if on_test_photo else None)
         self.btn_save = make_text_button(t('service.settings.save'), CONFIRM_COLOR, lambda obj: self._on_save())
-        for widget in (self.status, self.btn_cancel, self.btn_save):
+        self.footer_buttons = (self.btn_cancel, self.btn_test_photo, self.btn_save)
+        for widget in (self.status,) + self.footer_buttons:
             widget.size_hint = (None, None)
             self.add_widget(widget)
+        self._footer = None
+        self._arranged = None
 
     # --- what it shows --------------------------------------------------------
 
@@ -481,6 +489,29 @@ class BoothSettingsPanel(FloatLayout):
         for button in (self.btn_cancel, self.btn_save):
             button.disabled = count == 0
             button.opacity = 1 if count else 0.45
+        # What saving will do, said on the button: the exposure, the chevrons
+        # and the countdown are taken in at once, the rest at a restart.
+        restart = self.settings is not None and self.settings.needs_restart()
+        text = t('service.settings.save' if restart else 'service.settings.save_live')
+        if self.btn_save.text != text:
+            self.btn_save.text = text
+            self._relayout_footer()
+
+    def offer_test_photo(self, offered):
+        """Show the test photo button only where there is a camera to take one."""
+        if offered and self.btn_test_photo.parent is None:
+            self.add_widget(self.btn_test_photo)
+        elif not offered and self.btn_test_photo.parent is not None:
+            self.remove_widget(self.btn_test_photo)
+        self._relayout_footer()
+
+    def saved(self):
+        """Saved and taken in without a restart: the rows lose their badges."""
+        for rows in self._rows_by_category.values():
+            for row in rows:
+                row.refresh()
+        self.set_saving(False)
+        self._show_count()
 
     def say(self, text, problem=False):
         """The footer's words: the changes waiting, or what became of saving them."""
@@ -495,9 +526,11 @@ class BoothSettingsPanel(FloatLayout):
             for row in rows:
                 row.refresh()
         self._show_count()
+        if self._on_cancel is not None:
+            self._on_cancel()
 
     def set_saving(self, saving):
-        for button in (self.btn_cancel, self.btn_save):
+        for button in self.footer_buttons:
             button.disabled = saving
 
     def stop(self):
@@ -508,6 +541,7 @@ class BoothSettingsPanel(FloatLayout):
 
     def arrange(self, x, y, width, height, footer):
         """Lay the panel out over (x, y, width, height), its own footer `footer` high at the bottom."""
+        self._arranged = (x, y, width, height, footer)
         side = short_side()
         margin = side * 0.03
         gap = side * 0.01
@@ -534,9 +568,15 @@ class BoothSettingsPanel(FloatLayout):
                 button._layout()
             rows_left, rows_top = x + margin + column + gap * 2, top
 
-        self._area = (rows_left, y + footer, x + width - margin - rows_left, rows_top - y - footer)
-        self._layout_footer(x, y, width, footer, margin)
+        self._footer = (x, y, width, footer, margin)
+        line = self._layout_footer(*self._footer)
+        self._area = (rows_left, y + footer + line, x + width - margin - rows_left, rows_top - y - footer - line)
         self._layout_rows()
+
+    def _relayout_footer(self):
+        # All of it again: words that move above the buttons take room from the rows.
+        if self._arranged is not None:
+            self.arrange(*self._arranged)
 
     def _layout_rows(self):
         left, bottom, width, height = self._area
@@ -556,17 +596,35 @@ class BoothSettingsPanel(FloatLayout):
         self.message.pos = (left, bottom)
 
     def _layout_footer(self, x, y, width, footer, margin):
+        """The buttons on the right and the words on the left; returns the height
+        taken above the footer, for the words when the buttons need its width."""
         side = short_side()
         gap = side * 0.02
         button_height = side * 0.092
         font_size = side * 0.03
-        right = x + width - margin
-        for button in (self.btn_save, self.btn_cancel):
-            button.font_size = font_size
-            button.size = (_text_width(button.text, font_size, bold=True) + side * 0.09, button_height)
-            button.pos = (right - button.width, y + (footer - button_height) / 2.0)
-            right = button.x - gap
+        buttons = [button for button in self.footer_buttons if button.parent is not None]
+        widths = [_text_width(button.text, font_size, bold=True) + side * 0.09 for button in buttons]
+        room = width - 2 * margin
         self.status.font_size = ROW_DETAIL_FONT()
-        self.status.size = (max(1, right - x - margin - gap), footer)
+        stacked = sum(widths) + len(buttons) * gap + side * 0.3 > room
+        if stacked:
+            # A panel stood upright: equal buttons across the footer, their
+            # words on two lines where they have to be, and the count above.
+            share = (room - (len(buttons) - 1) * gap) / len(buttons)
+            widths = [share] * len(buttons)
+        right = x + width - margin
+        for button, button_width in reversed(list(zip(buttons, widths))):
+            button.font_size = font_size
+            button.size = (button_width, button_height)
+            button.pos = (right - button_width, y + (footer - button_height) / 2.0)
+            right = button.x - gap
+        if stacked:
+            line = self.status.font_size * 2
+            self.status.size = (room, line)
+            self.status.pos = (x + margin, y + footer - side * 0.01)
+        else:
+            line = 0
+            self.status.size = (max(1, right - x - margin), footer)
+            self.status.pos = (x + margin, y)
         self.status.text_size = self.status.size
-        self.status.pos = (x + margin, y)
+        return line

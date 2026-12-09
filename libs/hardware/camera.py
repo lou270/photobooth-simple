@@ -56,6 +56,12 @@ class Camera:
         Only a backend that is slow to start its preview needs to act on this.
         """
 
+    def set_exposure(self, liveview_params, capture_params):
+        """New [DSLR_Liveview] and [DSLR_Capture] settings, taken in at once.
+
+        Only a backend that sets its body's exposure needs to act on this.
+        """
+
     # --- capture ---------------------------------------------------------
 
     def capture(self, output_name, aspect_ratio=None, zoom=None, flash_fn=None):
