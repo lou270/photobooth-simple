@@ -63,6 +63,13 @@ RINGLED_PIXELS = 12
 # three at 1) at CHEVRONS_COUNTDOWN_PERCENT, and the shot is taken at full power.
 CHEVRONS = False
 
+# Which rows of chevrons light up: set one to False to keep it dark, through
+# the countdown and the shot too, when the booth stands close to the guests and
+# three rows are too bright. The countdown goes on as if it were lit.
+CHEVRONS_INNER = True
+CHEVRONS_MIDDLE = True
+CHEVRONS_OUTER = True
+
 # Where the PWM comes from. gpio: the Pi's own pins, in software, which can
 # shimmer at low levels. serial: an RP2040 wired to the Pi's UART3 and
 # running firmware/chevrons_rp2040/main.py, in hardware, which does not.

@@ -163,7 +163,7 @@ class FakePort:
 
 def make_serial_chevrons(port, idle_percent=30, frequency=200):
     idle_duty = (idle_percent / 100) ** GAMMA
-    return PwmChevrons(SerialRows(port, frequency, idle_duty), idle_percent=idle_percent)
+    return PwmChevrons(SerialRows(port, frequency, (idle_duty,) * 3), idle_percent=idle_percent)
 
 
 def test_the_rp2040_is_told_the_frequency_and_the_ambient_level_first():
@@ -490,3 +490,54 @@ def test_the_rp2040_falls_back_to_the_new_rest_level():
 
 def test_chevrons_that_are_not_there_take_new_levels_quietly():
     NullChevrons().set_levels(idle_percent=60, countdown_percent=50)
+
+
+# --- rows switched off --------------------------------------------------------
+
+def test_a_row_switched_off_stays_dark_through_every_effect():
+    rows = [FakeRow(), FakeRow(), FakeRow()]
+    chevrons = PwmChevrons(GpioRows(rows), idle_percent=30, lit_rows=(True, False, True))
+
+    for effect in (chevrons.idle, chevrons.flash, lambda: chevrons.show_countdown(1)):
+        effect()
+        assert rows[1].value == 0.0
+        assert rows[0].value > 0.0 and rows[2].value > 0.0
+
+    chevrons.wave()
+    time.sleep(0.2)
+    chevrons.off()
+    assert set(rows[1].history) == {0.0}
+    assert len(set(rows[2].history)) > 2
+
+
+def test_the_rows_switched_off_reach_the_chevrons(monkeypatch):
+    monkeypatch.setattr(chevrons_module, 'PWMLED', FakeRow)
+
+    chevrons = create_chevrons(enabled=True, idle_percent=40, lit_rows=(False, True, False))
+    chevrons.flash()
+
+    assert [row.value for row in chevrons._rows._rows] == [0.0, 1.0, 0.0]
+
+
+def test_a_quiet_booth_leaves_the_rows_switched_off_dark_on_the_rp2040(monkeypatch):
+    port = FakePort()
+    monkeypatch.setattr(chevrons_module, 'serial', type('Serial', (), {'Serial': staticmethod(lambda *a, **k: port)}))
+
+    chevrons = create_chevrons(enabled=True, driver='serial', idle_percent=30, lit_rows=(True, True, False))
+    chevrons.flash()
+
+    ambient = str(round(0.3 ** GAMMA * 65535))
+    assert port.lines[1] == f'I {ambient} {ambient} 0'
+    assert port.lines[-1] == 'L 65535 65535 0'
+    chevrons.close()
+
+
+def test_a_new_rest_level_keeps_a_row_switched_off_dark_on_the_rp2040():
+    port = FakePort()
+    chevrons = PwmChevrons(SerialRows(port, 200, ((0.3 ** GAMMA),) * 3), idle_percent=30, lit_rows=(True, True, False))
+
+    chevrons.set_levels(idle_percent=60)
+
+    ambient = str(round(0.6 ** GAMMA * 65535))
+    assert f'I {ambient} {ambient} 0' in port.lines
+    chevrons.close()

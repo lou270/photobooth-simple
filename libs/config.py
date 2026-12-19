@@ -78,6 +78,8 @@ MAX_CHEVRONS_WAVE_SECONDS = 20.0
 DEFAULT_CHEVRONS_COUNTDOWN_PERCENT = 100
 # Where the PWM comes from: the Pi's own pins, or an RP2040 on its serial port.
 CHEVRONS_DRIVERS = ('gpio', 'serial')
+# The rows of chevrons, inner first, each switched on or off by CHEVRONS_<row>.
+CHEVRONS_ROWS = ('INNER', 'MIDDLE', 'OUTER')
 # UART3 (dtoverlay=uart3), TX on GPIO 4: leaves the console port and Bluetooth alone.
 DEFAULT_CHEVRONS_SERIAL_PORT = '/dev/ttyAMA3'
 
@@ -231,6 +233,10 @@ class Config:
 
     def get_chevrons(self):
         return self._get_boolean(('Lights',), 'CHEVRONS', fallback=False)
+
+    def get_chevrons_rows(self):
+        """Which rows of chevrons light up, inner (next to the lens) first: all three unless switched off."""
+        return tuple(self._get_boolean(('Lights',), f'CHEVRONS_{row}', fallback=True) for row in CHEVRONS_ROWS)
 
     def get_chevrons_driver(self):
         driver = self._get_string(('Lights',), 'CHEVRONS_DRIVER', fallback='gpio').strip().lower()
