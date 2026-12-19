@@ -660,6 +660,30 @@ def test_a_switch_flips_with_a_tap(tuning):
     assert filters.setting.changed and filters.toggle.active
 
 
+def test_the_pairs_of_chevrons_share_one_row_a_switch_each(tuning):
+    tuning.show_category('lights')
+    pairs = [row for row in tuning.rows if getattr(row, 'settings', None)]
+
+    assert len(pairs) == 1
+    assert [setting.key for setting in pairs[0].settings] == [
+        ('Lights', 'CHEVRONS_INNER'), ('Lights', 'CHEVRONS_MIDDLE'), ('Lights', 'CHEVRONS_OUTER')]
+    assert all(toggle.active for toggle in pairs[0].toggles), 'all three lit unless switched off'
+
+
+def test_a_pair_of_chevrons_switched_off_is_counted_and_put_back(tuning):
+    tuning.show_category('lights')
+    pairs = next(row for row in tuning.rows if getattr(row, 'settings', None))
+
+    pairs.toggles[1].dispatch('on_release')
+
+    middle = pairs.settings[1]
+    assert middle.changed and middle.value == 'False' and not pairs.toggles[1].active
+    assert pairs.badge.parent is pairs
+    assert tuning.status.text == t('service.settings.one_change')
+    tuning.cancel()
+    assert pairs.toggles[1].active and pairs.badge.parent is None
+
+
 def test_changes_wait_while_another_category_is_looked_at(tuning):
     tuning.rows[0]._step(+1)
 

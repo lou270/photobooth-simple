@@ -541,3 +541,35 @@ def test_a_new_rest_level_keeps_a_row_switched_off_dark_on_the_rp2040():
     ambient = str(round(0.6 ** GAMMA * 65535))
     assert f'I {ambient} {ambient} 0' in port.lines
     chevrons.close()
+
+
+def test_a_row_switched_off_from_the_service_screen_goes_dark_at_once():
+    chevrons, rows = make_chevrons(idle_percent=30)
+
+    chevrons.set_levels(lit_rows=(None, False, None))
+
+    assert [row.value for row in rows] == pytest.approx([0.3 ** GAMMA, 0.0, 0.3 ** GAMMA])
+    chevrons.flash()
+    assert [row.value for row in rows] == [1.0, 0.0, 1.0]
+
+
+def test_a_row_switched_back_on_lights_up_again():
+    rows = [FakeRow(), FakeRow(), FakeRow()]
+    chevrons = PwmChevrons(GpioRows(rows), idle_percent=30, lit_rows=(True, True, False))
+
+    chevrons.set_levels(lit_rows=(True, True, True))
+
+    assert [row.value for row in rows] == pytest.approx([0.3 ** GAMMA] * 3)
+
+
+def test_the_rp2040_falls_back_with_the_rows_switched_off_kept_dark():
+    port = FakePort()
+    chevrons = make_serial_chevrons(port, idle_percent=30)
+
+    chevrons.set_levels(lit_rows=(True, True, False))
+    chevrons.set_levels(idle_percent=60)
+
+    ambient = str(round(0.6 ** GAMMA * 65535))
+    assert f'I {ambient} {ambient} 0' in port.lines
+    assert port.lines[-1] == f'L {ambient} {ambient} 0'
+    chevrons.close()

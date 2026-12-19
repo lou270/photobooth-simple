@@ -17,6 +17,7 @@ from kivy.uix.label import Label
 from kivy.uix.widget import Widget
 
 from libs.booth_settings import TOGGLE
+from libs import i18n
 from libs.i18n import t
 from libs.kivywidgets import icon_button_label, make_icon_button, short_side
 from libs.screens.popups import make_text_button
@@ -33,6 +34,13 @@ CATEGORY_ICONS = {
     'lights': ICON_BULB,
     'screen': ICON_SCREEN,
 }
+# Settings drawn as one row, a switch each: the three pairs of chevrons would
+# take half the Lights page as rows of their own, and read better side by side.
+# (row name, its settings in order, the short caption of each switch).
+GROUPED_ROWS = (
+    ('chevron_pairs', (('Lights', 'CHEVRONS_INNER'), ('Lights', 'CHEVRONS_MIDDLE'), ('Lights', 'CHEVRONS_OUTER')),
+     ('inner', 'middle', 'outer')),
+)
 ACTIVE_PLATE_COLOR = (1, 1, 1, 0.16)
 OFF_TRACK_COLOR = (1, 1, 1, 0.2)
 BADGE_PLATE_COLOR = STATUS_WARN_COLOR[:3] + (0.18,)
@@ -273,6 +281,127 @@ class SettingRow(_Plate):
             self._badge_plate.radius = [badge_height / 2.0]
 
 
+class PairsRow(_Plate):
+    """Several switches on one row, each under a short caption: the pairs of chevrons.
+
+    Not called SwitchRow: Kivy styles widgets by class name. Each switch is its
+    own setting, saved, counted and reverted like any other.
+    """
+
+    def __init__(self, name, settings, captions, on_change, **kwargs):
+        super(PairsRow, self).__init__(**kwargs)
+        self.settings = tuple(settings)
+        self._on_change = on_change
+        # In the settings' own language, as their rows are.
+        lang = self.settings[0].lang
+
+        def words(part):
+            return i18n.translate(lang, f'service.settings.{name}.{part}')
+
+        self.title = Label(text=words('label'), bold=True, size_hint=(None, None),
+                           halign='left', valign='bottom', shorten=True, shorten_from='right')
+        self.hint = Label(text=words('hint'), size_hint=(None, None), halign='left',
+                          valign='top', color=ROW_MUTED_COLOR)
+        self.badge = Label(text=t('service.settings.changed'), size_hint=(None, None), halign='center',
+                           valign='middle', color=STATUS_WARN_COLOR)
+        with self.badge.canvas.before:
+            Color(*BADGE_PLATE_COLOR)
+            self._badge_plate = RoundedRectangle()
+        for widget in (self.title, self.hint):
+            self.add_widget(widget)
+        self.toggles = []
+        self.captions = []
+        for setting, caption in zip(self.settings, captions):
+            toggle = Toggle(size_hint=(None, None), on_release=lambda obj, s=setting: self._flip(s))
+            label = Label(text=words(caption), size_hint=(None, None), halign='center',
+                          valign='middle', color=ROW_MUTED_COLOR, shorten=True, shorten_from='right')
+            self.toggles.append(toggle)
+            self.captions.append(label)
+            self.add_widget(toggle)
+            self.add_widget(label)
+        # The leftmost control, where the title must stop, as on a SettingRow.
+        self.toggle = self.toggles[0]
+        self.bind(pos=self._layout, size=self._layout)
+        self.refresh()
+
+    def _flip(self, setting):
+        setting.toggle()
+        self._on_change(setting)
+
+    def stop(self):
+        pass
+
+    def refresh(self):
+        for toggle, label, setting in zip(self.toggles, self.captions, self.settings):
+            toggle.active = setting.on
+            label.color = STATUS_WARN_COLOR if setting.changed else ROW_MUTED_COLOR
+        changed = any(setting.changed for setting in self.settings)
+        if changed and self.badge.parent is None:
+            self.add_widget(self.badge)
+        elif not changed and self.badge.parent is not None:
+            self.remove_widget(self.badge)
+        self._layout()
+
+    def _layout(self, *args):
+        if not self.width or not self.height:
+            return
+        pad = short_side(0.024)
+        right = self.right - pad
+        # As wide as a stepper's minus, value and plus, so the controls line up.
+        column = short_side(0.4) / len(self.toggles)
+        caption_height = ROW_DETAIL_FONT() * 1.3
+        toggle_height = min(self.height - caption_height, short_side(0.07))
+        block = caption_height + toggle_height
+        bottom = self.y + (self.height - block) / 2.0
+        for index, (toggle, label) in enumerate(zip(self.toggles, self.captions)):
+            left = right - column * (len(self.toggles) - index)
+            # The pill drawn at the right of its widget: a widget as wide as the
+            # pill and centred puts it in the middle of its column.
+            pill = short_side(0.054) * 1.8
+            toggle.size = (pill, toggle_height)
+            toggle.pos = (left + (column - pill) / 2.0, bottom)
+            label.font_size = ROW_DETAIL_FONT() * 0.9
+            label.size = (column, caption_height)
+            label.text_size = label.size
+            label.pos = (left, bottom + toggle_height)
+        control_left = right - column * len(self.toggles)
+
+        left = self.x + pad
+        text_width = max(1, control_left - left - pad)
+        self.title.font_size = ROW_TITLE_FONT()
+        self.hint.font_size = ROW_DETAIL_FONT()
+        title_height = ROW_TITLE_FONT() * 1.2
+        line_height = ROW_DETAIL_FONT() * 1.2
+        room = self.height - 2 * short_side(0.006) - title_height
+        self.hint.max_lines = max(1, int(room / line_height))
+        self.hint.text_size = (text_width, None)
+        self.hint.texture_update()
+        hint_height = min(room, max(line_height, self.hint.texture_size[1]))
+        text_bottom = self.y + (self.height - title_height - hint_height) / 2.0
+        self.hint.size = (text_width, hint_height)
+        self.hint.text_size = self.hint.size
+        self.hint.pos = (left, text_bottom)
+
+        badge_width = 0
+        if self.badge.parent is not None:
+            self.badge.font_size = ROW_DETAIL_FONT() * 0.9
+            badge_width = _text_width(self.badge.text, self.badge.font_size) + short_side(0.022)
+        title_room = max(1, text_width - (badge_width + short_side(0.012) if badge_width else 0))
+        title_width = min(title_room, _text_width(self.title.text, self.title.font_size, bold=True) + 2)
+        self.title.size = (title_width, title_height)
+        self.title.text_size = self.title.size
+        self.title.pos = (left, text_bottom + hint_height)
+        if badge_width:
+            badge_height = ROW_DETAIL_FONT() * 1.35
+            self.badge.size = (badge_width, badge_height)
+            self.badge.text_size = self.badge.size
+            self.badge.pos = (self.title.right + short_side(0.012),
+                              self.title.y + (title_height - badge_height) / 2.0)
+            self._badge_plate.pos = self.badge.pos
+            self._badge_plate.size = self.badge.size
+            self._badge_plate.radius = [badge_height / 2.0]
+
+
 class ActionRow(_Plate):
     """A row that does something rather than holding a value: the print count's reset."""
 
@@ -440,7 +569,19 @@ class BoothSettingsPanel(FloatLayout):
         for name, settings in self.settings.categories:
             if name != category:
                 continue
+            by_key = {setting.key: setting for setting in settings}
+            grouped = {}
+            for row_name, keys, captions in GROUPED_ROWS:
+                if all(key in by_key for key in keys):
+                    for key in keys:
+                        grouped[key] = (row_name, keys, captions)
             for setting in settings:
+                group = grouped.get(setting.key)
+                if group is not None:
+                    row_name, keys, captions = group
+                    if setting.key == keys[0]:
+                        rows.append(PairsRow(row_name, [by_key[key] for key in keys], captions, self._changed))
+                    continue
                 rows.append(SettingRow(setting, self._changed))
                 if setting.key == ('Print', 'MAX_PRINTS'):
                     counter = ActionRow(t('service.settings.print_count.label'), lambda obj: self._on_reset_prints(),
@@ -473,7 +614,7 @@ class BoothSettingsPanel(FloatLayout):
 
     def _changed(self, setting):
         for row in self.rows:
-            if getattr(row, 'setting', None) is setting:
+            if getattr(row, 'setting', None) is setting or setting in getattr(row, 'settings', ()):
                 row.refresh()
         self._show_count()
 

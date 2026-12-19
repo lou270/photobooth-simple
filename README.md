@@ -381,7 +381,7 @@ wiring stay with the admin pages.
 | Taking photos | Countdown; the photo's ISO, shutter speed and aperture (`[DSLR_Capture]`); the preview's ISO (`[DSLR_Liveview]`); filters |
 | Printing | Printing on or off (`PRINTING`, which keeps the queue's name); copies per print; the print limit, by tens; the print count and its **Reset**, for a new roll; the paper loaded, among the sheets the printer's driver lists |
 | Guests | Sharing by QR code; photos from phones; the slideshow; the address the QR codes carry, among the booth's own with how each is reached |
-| Lights | Ring light and chevrons on or off; the chevrons at rest and in a countdown |
+| Lights | Ring light and chevrons on or off; each pair of chevrons lit or not, on one row; the chevrons at rest and in a countdown |
 | Screen | Language; orientation |
 
 A changed setting says **changed** until it is saved, and the footer counts the
@@ -390,7 +390,7 @@ what the admin page saved meanwhile is kept. **Cancel** puts every value back.
 
 What an operator adjusts by trying is taken in at once, without a restart: the
 exposure (the photo's ISO, shutter speed and aperture, the preview's ISO), the
-chevrons' levels and the countdown. The button then reads **Save**; once
+chevrons' levels, the pairs lit and the countdown. The button then reads **Save**; once
 anything else has changed it reads **Save and restart**, and the booth restarts
 to read its settings. **Test photo**, beside it, takes a photo with the
 exposure shown, saved or not: an exposure is found by trying one, looking, and

@@ -228,8 +228,11 @@ class Chevrons:
         """True when the hardware stopped answering after the booth started."""
         return False
 
-    def set_levels(self, idle_percent=None, countdown_percent=None):
-        """New levels at rest and in a countdown, taken in at once; None keeps one as it is."""
+    def set_levels(self, idle_percent=None, countdown_percent=None, lit_rows=None):
+        """New levels at rest and in a countdown, and which rows light up, taken in at once.
+
+        None keeps a setting as it is, and so does None for one row in `lit_rows`.
+        """
 
     def close(self):
         """Off, and the hardware released: the booth is shutting down."""
@@ -297,18 +300,22 @@ class PwmChevrons(Chevrons):
         # anything is wired to it.
         return bool(getattr(self._rows, 'failing', False))
 
-    def set_levels(self, idle_percent=None, countdown_percent=None):
-        """Tried from the service screen: the rest level shows at once, the
-        countdown's at the next countdown."""
+    def set_levels(self, idle_percent=None, countdown_percent=None, lit_rows=None):
+        """Tried from the service screen: the rest level and the rows lit show
+        at once, the countdown's level at the next countdown."""
         if countdown_percent is not None:
             self._countdown = min(100, max(0, countdown_percent)) / 100
+        if idle_percent is None and lit_rows is None:
+            return
         if idle_percent is not None:
             self._idle = min(100, max(0, idle_percent)) / 100
-            set_idle_duties = getattr(self._rows, 'set_idle_duties', None)
-            if set_idle_duties is not None:
-                # A row switched off stays dark when the RP2040 falls back too.
-                set_idle_duties([duty_cycle(self._idle) if lit else 0.0 for lit in self._lit_rows])
-            self.idle()
+        if lit_rows is not None:
+            self._lit_rows = tuple(old if new is None else bool(new) for old, new in zip(self._lit_rows, lit_rows))
+        set_idle_duties = getattr(self._rows, 'set_idle_duties', None)
+        if set_idle_duties is not None:
+            # A row switched off stays dark when the RP2040 falls back too.
+            set_idle_duties([duty_cycle(self._idle) if lit else 0.0 for lit in self._lit_rows])
+        self.idle()
 
     def show_countdown(self, remaining):
         """Light the rows for the number on screen.

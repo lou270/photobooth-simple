@@ -42,6 +42,9 @@ CATEGORIES = (
     ('lights', (
         ('Lights', 'RINGLED'),
         ('Lights', 'CHEVRONS'),
+        ('Lights', 'CHEVRONS_INNER'),
+        ('Lights', 'CHEVRONS_MIDDLE'),
+        ('Lights', 'CHEVRONS_OUTER'),
         ('Lights', 'CHEVRONS_IDLE_PERCENT'),
         ('Lights', 'CHEVRONS_COUNTDOWN_PERCENT'),
     )),
@@ -67,6 +70,9 @@ LIVE = frozenset((
     ('DSLR_Capture', 'SHUTTERSPEED'),
     ('DSLR_Capture', 'APERTURE'),
     ('DSLR_Liveview', 'ISO'),
+    ('Lights', 'CHEVRONS_INNER'),
+    ('Lights', 'CHEVRONS_MIDDLE'),
+    ('Lights', 'CHEVRONS_OUTER'),
     ('Lights', 'CHEVRONS_IDLE_PERCENT'),
     ('Lights', 'CHEVRONS_COUNTDOWN_PERCENT'),
 ))

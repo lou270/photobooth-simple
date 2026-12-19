@@ -432,6 +432,18 @@
             "label": "Chevrons",
             "hint": "De part et d'autre de l'objectif"
           },
+          "CHEVRONS_INNER": {
+            "label": "Chevrons intérieurs",
+            "hint": "La paire près de l'objectif"
+          },
+          "CHEVRONS_MIDDLE": {
+            "label": "Chevrons du milieu",
+            "hint": "La paire entre les deux"
+          },
+          "CHEVRONS_OUTER": {
+            "label": "Chevrons extérieurs",
+            "hint": "La paire la plus éloignée"
+          },
           "CHEVRONS_IDLE_PERCENT": {
             "label": "Chevrons au repos",
             "hint": "Entre deux photos"
@@ -441,6 +453,13 @@
             "hint": "Les rangées qui s'allument"
           }
         }
+      },
+      "chevron_pairs": {
+        "label": "Chevrons allumés",
+        "hint": "Éteindre une paire qui éblouit",
+        "inner": "Intérieurs",
+        "middle": "Milieu",
+        "outer": "Extérieurs"
       },
       "save_live": "Enregistrer",
       "applied": "Enregistré, et pris en compte sans redémarrer."

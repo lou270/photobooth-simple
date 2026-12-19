@@ -49,7 +49,7 @@ l'opérateur : état de la borne, horloge, redémarrage, extinction).
   sont proposés, dans quel ordre, et comment un appui les fait avancer.
   L'enregistrement passe par `app.save_booth_settings`, puis
   `request_restart`, sauf si tout ce qui a changé est dans `LIVE` (exposition,
-  niveaux des chevrons, compte à rebours) : `app.apply_live_settings` le prend
+  niveaux et paires des chevrons, compte à rebours) : `app.apply_live_settings` le prend
   alors en compte à chaud. Le bouton Photo test essaie l'exposition affichée
   avant qu'elle soit enregistrée ; Annuler ou quitter l'écran remet celle de
   config.ini. Une nouvelle orientation est mise à l'essai

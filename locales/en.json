@@ -432,6 +432,18 @@
             "label": "Chevrons",
             "hint": "Either side of the lens"
           },
+          "CHEVRONS_INNER": {
+            "label": "Inner chevrons",
+            "hint": "The pair next to the lens"
+          },
+          "CHEVRONS_MIDDLE": {
+            "label": "Middle chevrons",
+            "hint": "The pair in between"
+          },
+          "CHEVRONS_OUTER": {
+            "label": "Outer chevrons",
+            "hint": "The pair furthest out"
+          },
           "CHEVRONS_IDLE_PERCENT": {
             "label": "Chevrons at rest",
             "hint": "Between two photos"
@@ -441,6 +453,13 @@
             "hint": "The rows that light up"
           }
         }
+      },
+      "chevron_pairs": {
+        "label": "Chevrons lit",
+        "hint": "Switch off a pair that dazzles",
+        "inner": "Inner",
+        "middle": "Middle",
+        "outer": "Outer"
       },
       "save_live": "Save",
       "applied": "Saved, and taken in without a restart."

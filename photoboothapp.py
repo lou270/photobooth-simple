@@ -42,7 +42,7 @@ from kivy.logger import Logger
 from kivy.uix.screenmanager import FadeTransition
 
 import libs.config as config_module
-from libs.config import is_valid_service_pin, load_config
+from libs.config import CHEVRONS_ROWS, is_valid_service_pin, load_config
 from libs.core import ProcessRunner, SessionStorage
 from libs.core.storage import disk_usage
 from libs.device_utils import CupsPrinter, DeviceUtils
@@ -966,8 +966,16 @@ class PhotoboothApp(App):
         self.COUNTDOWN = number(('Capture', 'COUNTDOWN'), self.COUNTDOWN)
         idle = number(('Lights', 'CHEVRONS_IDLE_PERCENT'), None)
         countdown = number(('Lights', 'CHEVRONS_COUNTDOWN_PERCENT'), None)
-        if idle is not None or countdown is not None:
-            self.chevrons.set_levels(idle_percent=idle, countdown_percent=countdown)
+        # One per row, inner first; None leaves a row the screen did not send as it is.
+        lit_rows = tuple(
+            values[('Lights', f'CHEVRONS_{row}')].strip().lower() in config_form.TRUE_VALUES
+            if ('Lights', f'CHEVRONS_{row}') in values else None
+            for row in CHEVRONS_ROWS
+        )
+        if all(lit is None for lit in lit_rows):
+            lit_rows = None
+        if idle is not None or countdown is not None or lit_rows is not None:
+            self.chevrons.set_levels(idle_percent=idle, countdown_percent=countdown, lit_rows=lit_rows)
 
         exposure = {'DSLR_Liveview': self._dslr_liveview_params, 'DSLR_Capture': self._dslr_capture_params}
         changed = False

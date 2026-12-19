@@ -464,8 +464,9 @@ class Chevrons:
     def __init__(self):
         self.levels = []
 
-    def set_levels(self, idle_percent=None, countdown_percent=None):
-        self.levels.append((idle_percent, countdown_percent))
+    def set_levels(self, idle_percent=None, countdown_percent=None, lit_rows=None):
+        self.levels.append((idle_percent, countdown_percent) if lit_rows is None
+                           else (idle_percent, countdown_percent, lit_rows))
 
 
 def live_booth(tmp_path, devices=True):
@@ -497,6 +498,18 @@ def test_the_chevrons_change_level_at_once(tmp_path):
     app.apply_live_settings({('Lights', 'CHEVRONS_IDLE_PERCENT'): '45', ('Lights', 'CHEVRONS_COUNTDOWN_PERCENT'): '80'})
 
     assert app.chevrons.levels == [(45, 80)]
+
+
+def test_a_pair_of_chevrons_switched_off_goes_dark_at_once(tmp_path):
+    app = live_booth(tmp_path)
+
+    app.apply_live_settings({
+        ('Lights', 'CHEVRONS_INNER'): 'True',
+        ('Lights', 'CHEVRONS_MIDDLE'): 'False',
+        ('Lights', 'CHEVRONS_OUTER'): 'True',
+    })
+
+    assert app.chevrons.levels == [(None, None, (True, False, True))]
 
 
 def test_the_exposure_goes_to_the_camera(tmp_path):
