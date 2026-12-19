@@ -7,6 +7,10 @@ the lens; elsewhere they hold that ambient level. The countdown lights them
 from the outside in, outer row at 3, middle at 2, inner at 1, at a level of
 their own, and the shot is taken with all three at full power.
 
+A row can be switched off for the evening, when the booth stands close to the
+guests and three rows are too bright: it then stays dark through every effect,
+the shot included, and the others go on as if it were lit.
+
 The PWM comes either from the Pi's own GPIO, or from an RP2040 on the Pi's
 serial port running firmware/chevrons_rp2040/main.py. The Pi can only make
 PWM in software, and its jitter shows as a shimmer at low levels; the RP2040
@@ -39,6 +43,9 @@ DRIVERS = ('gpio', 'serial')
 
 # Inner (next to the lens), middle, outer: the wiring the chevrons were built with.
 DEFAULT_PINS = (17, 27, 22)
+# Which of those rows light up at all, in the same order.
+ALL_ROWS = (True, True, True)
+ROW_NAMES = ('inner', 'middle', 'outer')
 DEFAULT_IDLE_PERCENT = 30
 # How bright a row lit by the countdown is. The shot itself is always at 100 %.
 DEFAULT_COUNTDOWN_PERCENT = 100
@@ -124,10 +131,10 @@ class SerialRows:
 
     HEARTBEAT_SECONDS = 1
 
-    def __init__(self, port, frequency, idle_duty):
+    def __init__(self, port, frequency, idle_duties):
         self._port = port
         self._duties = (0.0, 0.0, 0.0)
-        self._idle_duties = (idle_duty,) * 3
+        self._idle_duties = tuple(idle_duties)
         self._frequency = frequency
         self._failing = False
         self._lock = threading.Lock()
@@ -220,8 +227,9 @@ class PwmChevrons(Chevrons):
     WORKER_STOP_TIMEOUT_SECONDS = 1
 
     def __init__(self, rows, idle_percent=DEFAULT_IDLE_PERCENT, wave_percent=DEFAULT_WAVE_PERCENT,
-                 wave_seconds=DEFAULT_WAVE_SECONDS, countdown_percent=DEFAULT_COUNTDOWN_PERCENT):
+                 wave_seconds=DEFAULT_WAVE_SECONDS, countdown_percent=DEFAULT_COUNTDOWN_PERCENT, lit_rows=ALL_ROWS):
         self._rows = rows
+        self._lit_rows = tuple(bool(lit) for lit in lit_rows)
         self._idle = min(100, max(0, idle_percent)) / 100
         self._countdown = min(100, max(0, countdown_percent)) / 100
         self._wave_boost = min(100, max(0, wave_percent)) / 100
@@ -231,7 +239,7 @@ class PwmChevrons(Chevrons):
         self._lock = threading.Lock()
 
     def _set(self, levels):
-        self._rows.write([duty_cycle(level) for level in levels])
+        self._rows.write([duty_cycle(level) if lit else 0.0 for level, lit in zip(levels, self._lit_rows)])
 
     def _stop_worker(self):
         if self._proc and self._proc.is_alive():
@@ -326,19 +334,25 @@ def _open_gpio_rows(pins, frequency):
     return GpioRows(rows), description
 
 
-def _open_serial_rows(port, frequency, idle_percent):
+def _open_serial_rows(port, frequency, idle_percent, lit_rows):
     if serial is None:
         raise RuntimeError('pyserial is not installed')
     link = serial.Serial(port, SERIAL_BAUDRATE, write_timeout=1)
+    # What the firmware falls back to when the booth goes quiet: a row switched
+    # off must stay dark then too.
     idle_duty = duty_cycle(min(100, max(0, idle_percent)) / 100)
-    return SerialRows(link, frequency, idle_duty), f'RP2040 on {port}'
+    idle_duties = [idle_duty if lit else 0.0 for lit in lit_rows]
+    return SerialRows(link, frequency, idle_duties), f'RP2040 on {port}'
 
 
 def create_chevrons(enabled=True, driver='gpio', pins=DEFAULT_PINS, idle_percent=DEFAULT_IDLE_PERCENT,
                     frequency=DEFAULT_PWM_FREQUENCY, serial_port=DEFAULT_SERIAL_PORT,
                     wave_percent=DEFAULT_WAVE_PERCENT, wave_seconds=DEFAULT_WAVE_SECONDS,
-                    countdown_percent=DEFAULT_COUNTDOWN_PERCENT):
+                    countdown_percent=DEFAULT_COUNTDOWN_PERCENT, lit_rows=ALL_ROWS):
     """Return usable chevrons, never raising.
+
+    `lit_rows` says which rows, inner first, light up at all: the others stay
+    dark, but keep their pin or their output so they are never left floating.
 
     A missing library, a machine that is not a Pi or an unplugged RP2040 must
     degrade to a booth that still takes photos, not to one that refuses to start.
@@ -349,16 +363,18 @@ def create_chevrons(enabled=True, driver='gpio', pins=DEFAULT_PINS, idle_percent
 
     try:
         if driver == 'serial':
-            rows, description = _open_serial_rows(serial_port, frequency, idle_percent)
+            rows, description = _open_serial_rows(serial_port, frequency, idle_percent, lit_rows)
         else:
             rows, description = _open_gpio_rows(pins, frequency)
     except Exception as exc:
         Logger.warning('Chevrons: unavailable (%s), continuing without them', exc)
         return NullChevrons()
 
-    Logger.info('Chevrons: enabled on %s, ambient %s%%, wave +%s%% every %s s, countdown %s%%, %s Hz',
-                description, idle_percent, wave_percent, wave_seconds, countdown_percent, frequency)
+    lit_names = [name for name, lit in zip(ROW_NAMES, lit_rows) if lit]
+    Logger.info('Chevrons: enabled on %s, rows lit: %s, ambient %s%%, wave +%s%% every %s s, countdown %s%%, %s Hz',
+                description, ', '.join(lit_names) or 'none', idle_percent, wave_percent, wave_seconds,
+                countdown_percent, frequency)
     chevrons = PwmChevrons(rows, idle_percent=idle_percent, wave_percent=wave_percent, wave_seconds=wave_seconds,
-                           countdown_percent=countdown_percent)
+                           countdown_percent=countdown_percent, lit_rows=lit_rows)
     chevrons.idle()
     return chevrons

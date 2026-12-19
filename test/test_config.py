@@ -469,6 +469,23 @@ def test_the_chevrons_driver_is_one_the_booth_knows(tmp_path, monkeypatch, raw, 
     assert config.get_chevrons_driver() == expected
 
 
+def test_every_row_of_chevrons_lights_up_unless_switched_off(tmp_path, monkeypatch):
+    config = write_config(tmp_path, monkeypatch, """
+        [Lights]
+    """)
+    assert config.get_chevrons_rows() == (True, True, True)
+
+
+def test_a_row_of_chevrons_can_be_switched_off(tmp_path, monkeypatch):
+    config = write_config(tmp_path, monkeypatch, """
+        [Lights]
+        CHEVRONS_INNER = True
+        CHEVRONS_MIDDLE = False
+        CHEVRONS_OUTER = no
+    """)
+    assert config.get_chevrons_rows() == (True, False, False)
+
+
 def test_the_chevrons_serial_port_defaults_to_uart3(tmp_path, monkeypatch):
     config = write_config(tmp_path, monkeypatch, """
         [Lights]

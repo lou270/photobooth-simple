@@ -434,6 +434,7 @@ GETTERS = {
     ('Lights', 'RINGLED'): 'get_ringled',
     ('Lights', 'RINGLED_PIXELS'): 'get_ringled_pixels',
     ('Lights', 'CHEVRONS'): 'get_chevrons',
+    **{('Lights', f'CHEVRONS_{row}'): 'get_chevrons_rows' for row in config_module.CHEVRONS_ROWS},
     ('Lights', 'CHEVRONS_IDLE_PERCENT'): 'get_chevrons_idle_percent',
     ('Lights', 'CHEVRONS_WAVE_PERCENT'): 'get_chevrons_wave_percent',
     ('Lights', 'CHEVRONS_WAVE_SECONDS'): 'get_chevrons_wave_seconds',

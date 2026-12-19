@@ -189,6 +189,7 @@ class PhotoboothApp(App):
             wave_percent=config.get_chevrons_wave_percent(),
             wave_seconds=config.get_chevrons_wave_seconds(),
             countdown_percent=config.get_chevrons_countdown_percent(),
+            lit_rows=config.get_chevrons_rows(),
         )
 
         # Assign local variables
