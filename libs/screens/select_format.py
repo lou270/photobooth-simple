@@ -24,8 +24,7 @@ class SelectFormatScreen(HomeTimeoutMixin, ColorScreen):
     """
     +-----------------+
     | [home]          |
-    |  [card] [card]  |
-    |  [card] [card]  |
+    |  [card] [card] [card] [card]  |   (one row when that gives bigger cards)
     +-----------------+
     """
 
@@ -127,30 +126,32 @@ class SelectFormatScreen(HomeTimeoutMixin, ColorScreen):
         spacing = short_side(0.033)
         border = 2 * BORDER_THINKNESS
         n_cards = len(self.format_cards)
-        aspect = Window.width / Window.height  # <1 portrait, ~1 square, >1 landscape
 
-        # Choose columns: 2 up to a squarish screen, 3 in landscape. Never one:
-        # the cards are capped at 40% of the width, so a single column showed one
-        # card floating in the middle of a screen turned upright with the rest
-        # below the fold, where two columns show four at once.
-        cols = 2 if aspect < 1.2 else 3
-        cols = min(cols, n_cards)
-
-        # Width from horizontal space
-        n_spacings = max(cols - 1, 0)
-        available_width = Window.width - (2 * padding) - (n_spacings * spacing) - border
-        width_from_w = available_width / cols
-
-        # Width derived from vertical space (aspect ratio 1:1.5), minus the band
-        # the home button occupies and shared between rows: past three templates
-        # the grid wraps, and cards sized for a single row would push the second
-        # one out of sight.
-        rows = math.ceil(n_cards / cols) if cols else 1
         vertical_space = Window.height * (1 - self.HOME_BAR_FRACTION) - (2 * padding) - border
-        available_height = (vertical_space - spacing * (rows - 1)) / rows
-        width_from_h = available_height / 1.5
 
-        card_width = max(self.MIN_CARD_WIDTH, min(self.MAX_CARD_WIDTH, min(width_from_w, width_from_h)))
+        def width_for(cols):
+            # Width from horizontal space
+            available_width = Window.width - (2 * padding) - ((cols - 1) * spacing) - border
+            width_from_w = available_width / cols
+            # Width derived from vertical space (aspect ratio 1:1.5), minus the
+            # band the home button occupies and shared between rows.
+            rows = math.ceil(n_cards / cols)
+            available_height = (vertical_space - spacing * (rows - 1)) / rows
+            width_from_h = available_height / 1.5
+            return min(self.MAX_CARD_WIDTH, width_from_w, width_from_h)
+
+        # Pick the column count giving the biggest cards. On a landscape screen
+        # that is usually a single row (four cards on two squashed rows were
+        # much smaller than the same four side by side); on an upright screen it
+        # wraps. Never one column when there is more than one card: a single
+        # column showed one card floating in the middle of a screen turned
+        # upright with the rest below the fold. Ties go to fewer rows.
+        if n_cards <= 1:
+            cols = 1
+        else:
+            cols = max(range(2, n_cards + 1), key=lambda c: (round(width_for(c), 3), c))
+
+        card_width = max(self.MIN_CARD_WIDTH, width_for(cols))
         card_height = max(self.MIN_CARD_HEIGHT, min(self.MAX_CARD_HEIGHT, card_width * 1.5))
 
         return (card_width, card_height, cols)

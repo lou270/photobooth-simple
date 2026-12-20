@@ -89,3 +89,14 @@ def test_a_tall_screen_shows_more_than_one_format_at_a_time(screen_size):
     _width, _height, cols = Choosing(3)._calculate_card_size()
 
     assert cols >= 2
+
+
+def test_a_wide_screen_shows_four_formats_on_a_single_row(screen_size):
+    """Two squashed rows of cards were much smaller than one row of four."""
+    window = screen_size(LANDSCAPE)
+
+    width, height, cols = Choosing(4)._calculate_card_size()
+
+    assert cols == 4
+    assert cols * width <= window.width
+    assert height <= window.height * (1 - SelectFormatScreen.HOME_BAR_FRACTION)
