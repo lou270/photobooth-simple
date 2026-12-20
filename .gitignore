@@ -23,3 +23,5 @@ setup/booth.conf
 
 # Photos uploaded for one event from the admin page (welcome screen photo).
 event/
+
+.claude/

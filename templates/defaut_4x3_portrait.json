@@ -1,0 +1,48 @@
+{
+  "name": "Défaut (4x3 portrait)",
+  "description": "Template par défaut sans décor : fond neutre, photo(s), nom de l'événement et date.",
+  "page": {
+    "width": 900,
+    "height": 1200
+  },
+  "photos": [
+    {
+      "x": 40,
+      "y": 32,
+      "width": 820,
+      "height": 880
+    }
+  ],
+  "texts": [
+    {
+      "x": 60,
+      "y": 1054,
+      "width": 780,
+      "height": 58,
+      "text": "{event}",
+      "color": "#1f1f1f",
+      "align": "center",
+      "bold": true,
+      "font": "montserrat"
+    },
+    {
+      "x": 300,
+      "y": 1124,
+      "width": 300,
+      "height": 36,
+      "text": "{date}",
+      "color": "#666666",
+      "align": "center",
+      "bold": false,
+      "font": "montserrat"
+    }
+  ],
+  "background": null,
+  "foreground": null,
+  "print_params": {
+    "PageSize": "w288h216",
+    "print-scaling": "fit"
+  },
+  "copies_per_sheet": 1,
+  "margin_percent": 5
+}

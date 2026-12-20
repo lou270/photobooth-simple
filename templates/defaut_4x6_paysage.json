@@ -1,0 +1,48 @@
+{
+  "name": "Défaut (4x6 paysage)",
+  "description": "Template par défaut sans décor : fond neutre, photo(s), nom de l'événement et date.",
+  "page": {
+    "width": 1800,
+    "height": 1200
+  },
+  "photos": [
+    {
+      "x": 110,
+      "y": 32,
+      "width": 1580,
+      "height": 962
+    }
+  ],
+  "texts": [
+    {
+      "x": 350,
+      "y": 1090,
+      "width": 1100,
+      "height": 48,
+      "text": "{event}",
+      "color": "#1f1f1f",
+      "align": "center",
+      "bold": true,
+      "font": "montserrat"
+    },
+    {
+      "x": 750,
+      "y": 1142,
+      "width": 300,
+      "height": 32,
+      "text": "{date}",
+      "color": "#666666",
+      "align": "center",
+      "bold": false,
+      "font": "montserrat"
+    }
+  ],
+  "background": null,
+  "foreground": null,
+  "print_params": {
+    "PageSize": "w288h432",
+    "print-scaling": "fit"
+  },
+  "copies_per_sheet": 1,
+  "margin_percent": 5
+}

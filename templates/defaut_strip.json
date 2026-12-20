@@ -1,0 +1,54 @@
+{
+  "name": "Défaut (strip 2 photos)",
+  "description": "Template par défaut sans décor : fond neutre, photo(s), nom de l'événement et date.",
+  "page": {
+    "width": 600,
+    "height": 1200
+  },
+  "photos": [
+    {
+      "x": 36,
+      "y": 34,
+      "width": 528,
+      "height": 460
+    },
+    {
+      "x": 36,
+      "y": 538,
+      "width": 528,
+      "height": 460
+    }
+  ],
+  "texts": [
+    {
+      "x": 40,
+      "y": 1084,
+      "width": 520,
+      "height": 48,
+      "text": "{event}",
+      "color": "#1f1f1f",
+      "align": "center",
+      "bold": true,
+      "font": "montserrat"
+    },
+    {
+      "x": 190,
+      "y": 1140,
+      "width": 220,
+      "height": 32,
+      "text": "{date}",
+      "color": "#666666",
+      "align": "center",
+      "bold": false,
+      "font": "montserrat"
+    }
+  ],
+  "background": null,
+  "foreground": null,
+  "print_params": {
+    "PageSize": "w288h432-div3",
+    "print-scaling": "fit"
+  },
+  "copies_per_sheet": 3,
+  "margin_percent": 5
+}
