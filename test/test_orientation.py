@@ -62,10 +62,7 @@ def test_the_queue_of_waiting_photos_fits_either_way(screen_size):
 class Choosing:
     """Just enough of the format screen to ask it for a card size."""
 
-    MIN_CARD_WIDTH = SelectFormatScreen.MIN_CARD_WIDTH
-    MIN_CARD_HEIGHT = SelectFormatScreen.MIN_CARD_HEIGHT
-    MAX_CARD_WIDTH = SelectFormatScreen.MAX_CARD_WIDTH
-    MAX_CARD_HEIGHT = SelectFormatScreen.MAX_CARD_HEIGHT
+    MAX_CARD_WIDTH_FRACTION = SelectFormatScreen.MAX_CARD_WIDTH_FRACTION
     HOME_BAR_FRACTION = SelectFormatScreen.HOME_BAR_FRACTION
     _calculate_card_size = SelectFormatScreen._calculate_card_size
 
@@ -73,30 +70,36 @@ class Choosing:
         self.format_cards = [None] * count
 
 
-def test_the_format_cards_fit_either_way(screen_size):
+def test_a_format_card_is_seen_whole_either_way(screen_size):
     for size in (LANDSCAPE, PORTRAIT):
         window = screen_size(size)
-        width, height, cols = Choosing(3)._calculate_card_size()
+        width, height, _cols = Choosing(3)._calculate_card_size()
 
-        assert cols * width <= window.width, size
+        assert width < window.width, size
         assert height <= window.height * (1 - SelectFormatScreen.HOME_BAR_FRACTION), size
 
 
-def test_a_tall_screen_shows_more_than_one_format_at_a_time(screen_size):
-    """A single column left one card floating and the rest below the fold."""
-    screen_size(PORTRAIT)
+def test_the_formats_slide_on_a_single_row(screen_size):
+    screen_size(LANDSCAPE)
 
-    _width, _height, cols = Choosing(3)._calculate_card_size()
+    _width, _height, cols = Choosing(5)._calculate_card_size()
 
-    assert cols >= 2
+    assert cols == 5
 
 
-def test_a_wide_screen_shows_four_formats_on_a_single_row(screen_size):
-    """Two squashed rows of cards were much smaller than one row of four."""
-    window = screen_size(LANDSCAPE)
+def test_a_card_keeps_its_size_however_many_templates(screen_size):
+    """Adding a template adds a card to the slider, it does not shrink the others."""
+    for size in (LANDSCAPE, PORTRAIT):
+        screen_size(size)
+        sizes = {Choosing(n)._calculate_card_size()[:2] for n in (1, 3, 4, 8)}
 
-    width, height, cols = Choosing(4)._calculate_card_size()
+        assert len(sizes) == 1, size
 
-    assert cols == 4
-    assert cols * width <= window.width
-    assert height <= window.height * (1 - SelectFormatScreen.HOME_BAR_FRACTION)
+
+def test_a_tall_screen_shows_the_next_card_peeking_in(screen_size):
+    """A card as wide as the screen would hide that there is more to swipe."""
+    window = screen_size(PORTRAIT)
+
+    width, _height, _cols = Choosing(3)._calculate_card_size()
+
+    assert width <= window.width * 0.75
