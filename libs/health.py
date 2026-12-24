@@ -310,6 +310,8 @@ def check_network(url, addresses, web_running, guests_need_it=False, fixed=False
     # it leads to answer.
     if web_running:
         row.offer('guest_qr')
+    if on_hotspot:
+        row.offer('debug_wifi')
     return row.done()
 
 

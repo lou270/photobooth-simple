@@ -424,6 +424,15 @@ def test_the_guests_code_is_shown_once_the_pages_answer():
     assert health.check_network('http://192.168.8.20/', addresses, web_running=False).actions == ()
 
 
+def test_the_debug_wifi_is_shown_while_the_hotspot_is_up():
+    """With or without the web pages: joining it is how one finds out why they are down."""
+    url = 'http://192.168.8.20/'
+
+    assert 'debug_wifi' in health.check_network(url, CABLE_AND_HOTSPOT, web_running=True).actions
+    assert health.check_network(url, CABLE_AND_HOTSPOT, web_running=False).actions == ('debug_wifi',)
+    assert 'debug_wifi' not in health.check_network(url, CABLE, web_running=True).actions
+
+
 def test_only_lights_that_are_driven_can_be_tested():
     assert health.check_lights(RING, NO_CHEVRONS).actions == ('test_lights',)
     assert health.check_lights(NO_RING, CHEVRONS).actions == ('test_lights',)

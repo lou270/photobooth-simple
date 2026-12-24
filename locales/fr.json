@@ -106,6 +106,7 @@
       "clear_queue": "Vider la file",
       "test_page": "Page de test",
       "guest_qr": "QR code invités",
+      "debug_wifi": "WiFi debug",
       "test_lights": "Tester",
       "log": "Journal"
     },
@@ -263,7 +264,15 @@
       "closed": "Administration fermée : définissez d'abord ADMIN_PASSWORD.",
       "not_running": "Les pages d'administration ne tournent pas : la borne s'est arrêtée avant de les démarrer."
     },
+    "debug_wifi": {
+      "title": "WIFI DE DEBUG",
+      "name": "Réseau : {name}",
+      "password": "Mot de passe : {password}",
+      "hint": "Réservé à l'opérateur. Ce n'est pas le WiFi des invités."
+    },
     "notes": {
+      "reading_wifi": "Lecture du WiFi de debug…",
+      "wifi_unreadable": "Mot de passe illisible : relancer install.sh (voir le journal)",
       "reconnecting": "Reconnexion de l'appareil photo…",
       "reconnected": "Appareil photo reconnecté",
       "reconnect_failed": "L'appareil photo n'a pas pu être reconnecté : voir le journal",
@@ -1073,8 +1082,8 @@
             "help": "Le réseau que les invités rejoignent pour atteindre la borne (routeur de voyage, WiFi de la salle…). Un premier QR code permet de le rejoindre sans rien taper. Laisser vide si les invités y sont déjà : seul le QR code de la page s'affiche."
           },
           "WIFI_PASSWORD": {
-            "label": "Mot de passe du WiFi",
-            "help": "Placé dans le QR code, et donc visible par les invités. Laisser vide pour un réseau ouvert."
+            "label": "Mot de passe du WiFi des invités",
+            "help": "Placé dans le QR code, et donc visible par les invités. Laisser vide pour un réseau ouvert. Ce n'est pas celui du hotspot de debug, affiché sur l'écran de service de la borne."
           },
           "WIFI_HIDDEN": {
             "label": "Réseau masqué",

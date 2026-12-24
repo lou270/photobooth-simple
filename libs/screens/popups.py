@@ -123,8 +123,14 @@ class QRCodePopup(FloatLayout):
         for payload, _caption in steps:
             cls.preload_async(payload)
 
+    # Zeros are slashed in it, and 1, l and I look nothing alike: it is for text
+    # that gets copied by hand. Ships with Kivy.
+    DETAIL_FONT = 'data/fonts/RobotoMono-Regular.ttf'
+    # How often a code still being drawn is looked for.
+    CODE_POLL_SECONDS = 0.1
+
     def __init__(self, steps, on_dismiss=None, title=None, hint='',
-                 auto_dismiss_seconds=0, **kwargs):
+                 auto_dismiss_seconds=0, details=(), **kwargs):
         """`steps` is [(payload, caption), ...], shown side by side in order.
 
         Two of them is the normal case on a booth with a guest network set:
@@ -134,6 +140,9 @@ class QRCodePopup(FloatLayout):
         `auto_dismiss_seconds` closes the popup on its own. Screens that time
         out on their own can leave it at zero; the welcome screen cannot, and
         an overlay that swallows every touch is a booth nobody else can use.
+
+        `details` are lines written out under the codes, large enough to be
+        copied by hand: a network's name and password, for a laptop.
         """
         super(QRCodePopup, self).__init__(**kwargs)
         self.on_dismiss = on_dismiss
@@ -205,6 +214,17 @@ class QRCodePopup(FloatLayout):
             codes_row.add_widget(column)
             self.qr_images.append((payload, image))
         self.card.add_widget(codes_row)
+
+        for line in details:
+            self.card.add_widget(ResizeLabel(
+                text=line,
+                size_hint=(1, 0.1),
+                wh_fraction=0.04,
+                font_name=self.DETAIL_FONT,
+                color=(0, 0, 0, 1),
+                halign='center',
+                valign='middle',
+            ))
 
         hint_label = ResizeLabel(
             text=hint,
@@ -304,6 +324,20 @@ class QRCodePopup(FloatLayout):
             if texture is not None:
                 image.texture = texture
                 Logger.info('QRCodePopup: Using cached QR code')
+        self._await_codes()
+
+    def _await_codes(self):
+        """Come back for the codes nobody preloaded, which are being drawn meanwhile."""
+        if any(payload in QRCodePopup._qr_generating for payload, _image in self.qr_images):
+            Clock.schedule_once(self._fill_late_codes, self.CODE_POLL_SECONDS)
+
+    def _fill_late_codes(self, dt):
+        if self.parent is None:
+            return
+        for payload, image in self.qr_images:
+            if image.texture is None:
+                image.texture = QRCodePopup._qr_texture_cache.get(payload)
+        self._await_codes()
     
     def _close(self, obj):
         if self._close_scheduled:

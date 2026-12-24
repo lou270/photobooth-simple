@@ -232,12 +232,17 @@ any - through the booth. No QR code points at the hotspot, and `[WiFi]` in
 
 - **Name**: `DEBUG_HOTSPOT_SSID` in `setup/booth.conf`, or the hostname followed
   by `-debug`. `DEBUG_HOTSPOT_COUNTRY` (`FR` by default) is where it is used.
-- **Password**: generated on the first run, printed once, kept by
-  NetworkManager only. A re-run keeps it. To read it, or change it:
+- **Password**: generated on the first run and kept by NetworkManager only. A
+  re-run keeps it. It is not `WIFI_PASSWORD` in `config.ini`, which describes
+  the guests' network. The booth shows it on its
+  [service screen](README.md#service-screen): **Debug WiFi**, on the network
+  row. To read it over SSH, or change it (the last line restarts the hotspot,
+  which keeps the old password until then):
 
   ```bash
   sudo nmcli -s -g 802-11-wireless-security.psk connection show photobooth-debug
   sudo nmcli connection modify photobooth-debug wifi-sec.psk '<new password>'
+  sudo nmcli connection up photobooth-debug
   ```
 
 - **The WiFi belongs to the hotspot**: the booth no longer joins a WiFi network
@@ -267,7 +272,7 @@ the old services hand phones a network that leads nowhere, and
 sudo systemctl disable --now photobooth-http-redirect.service photobooth-ap-network.service hostapd dnsmasq
 sudo rm -f /etc/systemd/system/photobooth-http-redirect.service /etc/systemd/system/photobooth-ap-network.service
 sudo rm -f /etc/systemd/system/hostapd.service.d/photobooth-ap.conf
-sudo rm -f /etc/NetworkManager/conf.d/photobooth-unmanaged.conf
+sudo rm -f /etc/NetworkManager/conf.d/photobooth-unmanaged.conf /etc/NetworkManager/conf.d/unmanaged-wlan0.conf
 sudo systemctl daemon-reload
 ```
 
@@ -476,6 +481,10 @@ power-up.
 runs. `sudo nmcli connection up photobooth-debug` starts it and says why when it
 cannot; `nmcli device` showing the WiFi `unavailable` means it is blocked:
 `sudo rfkill unblock wifi`.
+
+**The debug hotspot refuses the password.** `WIFI_PASSWORD` is not it: read it
+on the service screen, **Debug WiFi** on the network row. Then make the phone or
+laptop forget the network, in case it kept an older password.
 
 **Screen resolution wrong.** For the Ingcool panel, confirm
 `video=HDMI-A-1:1024x600M@60D` is on the line in `cmdline.txt` (beside

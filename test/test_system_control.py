@@ -290,3 +290,30 @@ def test_a_command_that_does_not_exist_is_reported_not_raised():
 def test_the_commands_never_wait_for_a_password_nobody_can_type():
     assert '--no-ask-password' in system_control.TIMEDATECTL
     assert '--no-ask-password' in system_control.SYSTEMCTL
+
+
+# --- the debug hotspot ---------------------------------------------------------
+
+def test_the_hotspot_is_read_from_networkmanager():
+    answers = {'802-11-wireless.ssid': 'photobooth-debug', '802-11-wireless-security.psk': 'a:b\\c'}
+
+    def run(command):
+        return Result(True, None, next(value for key, value in answers.items() if key in command))
+
+    assert system_control.read_debug_hotspot(run=run) == ('photobooth-debug', 'a:b\\c')
+
+
+@pytest.mark.parametrize('answer', [Result(False, DENIED, 'a password is required'), Result(True, None, '')])
+def test_a_hotspot_that_cannot_be_read_is_an_error(answer):
+    with pytest.raises(RuntimeError):
+        system_control.read_debug_hotspot(run=lambda command: answer)
+
+
+def test_sudo_allows_the_very_command_the_booth_runs():
+    """sudo compares it word for word: any difference and the password is refused."""
+    root = Path(__file__).resolve().parents[1]
+    rule = (root / 'setup/templates/photobooth-hotspot.sudoers.tmpl').read_text().splitlines()[-1]
+    allowed = rule.split('NOPASSWD: ')[1].replace('${DEBUG_HOTSPOT_CONNECTION}', system_control.HOTSPOT_CONNECTION)
+
+    assert allowed.split() == system_control.READ_HOTSPOT_PASSWORD[2:]
+    assert f'DEBUG_HOTSPOT_CONNECTION={system_control.HOTSPOT_CONNECTION}\n' in (root / 'setup/lib.sh').read_text()

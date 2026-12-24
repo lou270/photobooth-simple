@@ -106,6 +106,7 @@
       "clear_queue": "Empty the queue",
       "test_page": "Test page",
       "guest_qr": "Guest QR code",
+      "debug_wifi": "Debug WiFi",
       "test_lights": "Test",
       "log": "Log"
     },
@@ -263,7 +264,15 @@
       "closed": "Admin pages are closed: set ADMIN_PASSWORD first.",
       "not_running": "The admin pages are not running: the booth stopped starting before them."
     },
+    "debug_wifi": {
+      "title": "DEBUG WIFI",
+      "name": "Network: {name}",
+      "password": "Password: {password}",
+      "hint": "For the operator only. This is not the guests' WiFi."
+    },
     "notes": {
+      "reading_wifi": "Reading the debug WiFi…",
+      "wifi_unreadable": "Password unreadable: run install.sh again (see the log)",
       "reconnecting": "Reconnecting the camera…",
       "reconnected": "Camera reconnected",
       "reconnect_failed": "The camera could not be reconnected: see the log",
@@ -1073,8 +1082,8 @@
             "help": "The network guests join to reach the booth (travel router, venue WiFi...). A first QR code joins it without typing. Leave empty when guests are on it already: only the page code is shown."
           },
           "WIFI_PASSWORD": {
-            "label": "WiFi password",
-            "help": "Put in the QR code, so guests can see it. Leave empty for an open network."
+            "label": "Guest WiFi password",
+            "help": "Put in the QR code, so guests can see it. Leave empty for an open network. This is not the debug hotspot's password, which the booth's service screen shows."
           },
           "WIFI_HIDDEN": {
             "label": "Hidden network",

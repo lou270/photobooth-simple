@@ -190,6 +190,23 @@ def make_public_app(tmp_path, override=None):
     return app
 
 
+@pytest.mark.parametrize('running, host, pages', [
+    (True, '0.0.0.0', ['http://10.42.0.1:5000/admin']),
+    (True, '192.168.8.20', []),
+    (False, '0.0.0.0', []),
+])
+def test_the_debug_wifi_leads_to_the_booth_s_address_on_it(tmp_path, monkeypatch, running, host, pages):
+    """Never the guests' network, nor an address the web server does not answer on."""
+    app = make_public_app(tmp_path, override='photobooth.local')
+    app.WEB_HOST = host
+    app.wifi_payload = 'WIFI:T:WPA;S:Guests;P:guests;H:false;;'
+    monkeypatch.setattr(app, 'is_web_server_running', lambda: running)
+
+    steps, _title, _hint = app.get_debug_hotspot_invitation('booth-debug', 'aB3dE5gH')
+
+    assert [payload for payload, _caption in steps] == ['WIFI:T:WPA;S:booth-debug;P:aB3dE5gH;H:false;;'] + pages
+
+
 def test_the_sharing_code_leads_to_the_guest_s_own_photo(tmp_path):
     """The gallery of the whole evening is not where a guest finds their photo."""
     app = make_public_app(tmp_path)

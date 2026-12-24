@@ -92,8 +92,9 @@ BOOT_SPLASH=yes
 # hotspot, so the booth reaches the guests' network - and the internet, for
 # updates - through its ethernet port, and a laptop on the hotspot reaches them
 # through the booth. Needs NetworkManager (Raspberry Pi OS Bookworm and later).
-# The password is generated on the first run and printed once; NetworkManager
-# keeps it, not this file.
+# The password is generated on the first run and kept by NetworkManager, not in
+# this file; the booth's service screen shows it (network row, Debug WiFi). It
+# is not WIFI_PASSWORD in config.ini, which describes the guests' network.
 DEBUG_HOTSPOT=yes
 
 # Network name, in quotes if it has spaces. Empty: this machine's hostname

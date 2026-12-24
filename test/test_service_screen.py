@@ -121,6 +121,12 @@ class Booth:
     def test_lights(self, on_done):
         self._act('test_lights', on_done, (True, None))
 
+    def read_debug_hotspot(self, on_done):
+        self._act('debug_wifi', on_done, (True, ('booth-debug', 'aB3dE5gH')))
+
+    def get_debug_hotspot_invitation(self, ssid, password):
+        return [(f'WIFI:{ssid}:{password}', 'join')], 'DEBUG', 'hint'
+
     def get_recent_problems(self, limit=40):
         return self.problems[:limit]
 
@@ -468,6 +474,37 @@ def test_the_guests_code_leads_to_the_gallery(shown, monkeypatch):
     shown.guest_qr_event(None)
 
     assert built['steps'] == [('http://192.168.8.20/', '')]
+
+
+def test_the_debug_wifi_is_written_out_and_its_code_drawn(shown):
+    shown.debug_wifi_event(None)
+
+    popup = shown.popup
+    texts = [widget.text for widget in popup.walk() if hasattr(widget, 'text')]
+    assert t('service.debug_wifi.name', name='booth-debug') in texts
+    assert t('service.debug_wifi.password', password='aB3dE5gH') in texts
+    # Nobody could preload this code: it still has to appear.
+    assert wait_for(lambda: popup.qr_images[0][1].texture is not None)
+    assert not any(button.disabled for button in shown.rows['network'].buttons)
+
+
+def test_a_debug_wifi_that_cannot_be_read_says_so(shown):
+    shown.app.outcomes['debug_wifi'] = (False, None)
+
+    shown.debug_wifi_event(None)
+
+    assert shown.popup is None
+    assert shown.rows['network'].detail.text == t('service.notes.wifi_unreadable')
+
+
+def test_the_debug_wifi_does_not_come_up_once_the_screen_is_left(shown):
+    shown.app.hold = True
+    shown.debug_wifi_event(None)
+
+    shown.on_exit()
+    shown.app.release()
+
+    assert shown.popup is None
 
 
 def test_leaving_forgets_the_notes_and_frees_the_buttons(shown):

@@ -165,6 +165,11 @@ if command -v nmcli > /dev/null 2>&1 \
     HOTSPOT_SSID="$(nmcli -g 802-11-wireless.ssid connection show "$DEBUG_HOTSPOT_CONNECTION" 2>/dev/null)"
     if [ "$(nmcli -g GENERAL.STATE connection show "$DEBUG_HOTSPOT_CONNECTION" 2>/dev/null)" = activated ]; then
         ok "Debug hotspot" "'$HOTSPOT_SSID', the booth is $DEBUG_HOTSPOT_ADDRESS on it"
+        # The very command libs/system_control.py runs; its answer is not shown.
+        if ! sudo -n /usr/bin/nmcli -e no -s -g 802-11-wireless-security.psk \
+                connection show "$DEBUG_HOTSPOT_CONNECTION" > /dev/null 2>&1; then
+            warn "Debug hotspot password" "the service screen may not read it; run ./install.sh"
+        fi
     else
         warn "Debug hotspot" "'$HOTSPOT_SSID' not running (sudo nmcli connection up $DEBUG_HOTSPOT_CONNECTION)"
     fi

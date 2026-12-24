@@ -198,6 +198,36 @@ def resume_time_sync(run=run_command, timeout=COMMAND_TIMEOUT_SECONDS, now=time.
     return result
 
 
+# --- the debug hotspot ---------------------------------------------------------
+
+# As setup/lib.sh names it.
+HOTSPOT_CONNECTION = 'photobooth-debug'
+# -e no: otherwise nmcli puts a backslash before every colon.
+NMCLI_GET = ['/usr/bin/nmcli', '-e', 'no', '-s', '-g']
+# NetworkManager only gives the password to root. install.sh lets the booth's
+# user run this very command and no other: change it here and in
+# setup/templates/photobooth-hotspot.sudoers.tmpl together.
+READ_HOTSPOT_PASSWORD = ['sudo', '-n'] + NMCLI_GET + [
+    '802-11-wireless-security.psk', 'connection', 'show', HOTSPOT_CONNECTION]
+READ_HOTSPOT_SSID = NMCLI_GET + ['802-11-wireless.ssid', 'connection', 'show', HOTSPOT_CONNECTION]
+
+
+def read_debug_hotspot(run=run_command):
+    """(network name, password) of the debug hotspot, asked of NetworkManager.
+
+    It is the only one that knows the password: install.sh generates it and
+    keeps no copy, and nmcli may have changed it since. Raises RuntimeError
+    when either cannot be read.
+    """
+    values = []
+    for command in (READ_HOTSPOT_SSID, READ_HOTSPOT_PASSWORD):
+        result = run(command)
+        if not result.ok or not result.detail:
+            raise RuntimeError(f'cannot read the debug hotspot: {result.detail or "empty answer"}')
+        values.append(result.detail)
+    return tuple(values)
+
+
 # --- power ---------------------------------------------------------------------
 
 def power_off(run=run_command, now=time.time):

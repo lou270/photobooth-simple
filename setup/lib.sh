@@ -345,13 +345,14 @@ ask_yes_no_var() {
 
 enabled() { [ "${1:-no}" = "yes" ]; }
 
-# random_password [length] - letters and digits only, so the value goes into
+# random_password [length] - letters and digits only, less the ones read for one
+# another (0 and O, 1, l and I): people copy it by hand. No punctuation, so the value goes into
 # sed, config.ini and a NetworkManager keyfile without quoting. Not
 # `tr -dc < /dev/urandom | head`: head closing the pipe kills tr, and under
 # pipefail that stopped the installer on the very line meant to print it.
 random_password() {
     python3 -c 'import secrets, string, sys
-alphabet = string.ascii_letters + string.digits
+alphabet = [c for c in string.ascii_letters + string.digits if c not in "0O1lI"]
 print("".join(secrets.choice(alphabet) for _ in range(int(sys.argv[1]))))' "${1:-16}"
 }
 

@@ -1,0 +1,6 @@
+# Written by PhotoBooth's install.sh; running it again overwrites this file.
+#
+# The booth's service screen shows the debug hotspot's password, which
+# NetworkManager only gives to root. ${PHOTOBOOTH_USER} may run this one command
+# without a password, word for word as libs/system_control.py runs it.
+${PHOTOBOOTH_USER} ALL=(root) NOPASSWD: /usr/bin/nmcli -e no -s -g 802-11-wireless-security.psk connection show ${DEBUG_HOTSPOT_CONNECTION}

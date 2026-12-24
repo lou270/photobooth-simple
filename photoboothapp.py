@@ -50,7 +50,7 @@ from libs.file_utils import FileUtils
 from libs.imaging import DEFAULT_FILTER, apply_filter, apply_filter_to_file
 from libs import booth_settings, event, health, i18n, print_sizes, problem_log, rotation_trial, system_control, touch_source
 from libs.login_throttle import LoginThrottle
-from libs.net_utils import build_url, build_wifi_payload
+from libs.net_utils import WILDCARD_HOSTS, build_url, build_wifi_payload
 from libs.screens import LoadingScreen, ScreenMgr
 from libs.screens.popups import ChoicePopup
 from libs.screens.theme import CONFIRM_COLOR, ICON_ERROR_TRIGGER, STEPPER_COLOR, set_background_color
@@ -878,6 +878,10 @@ class PhotoboothApp(App):
 
         self._run_service_action('test_page', work, on_done)
 
+    def read_debug_hotspot(self, on_done):
+        """Ask NetworkManager for the operator's network; on_done(ok, (name, password))."""
+        self._run_service_action('debug_wifi', system_control.read_debug_hotspot, on_done)
+
     # The lights' test, a second at a time: long enough to walk round the
     # booth and look at each row of chevrons.
     LIGHTS_TEST_STEP_SECONDS = 0.8
@@ -1224,6 +1228,19 @@ class PhotoboothApp(App):
             ]
             return steps, i18n.t(title_key), url
         return [(url, '')], i18n.t(title_key), url
+
+    def get_debug_hotspot_invitation(self, ssid, password):
+        """The codes that bring the operator's phone onto the debug hotspot, then to the admin pages.
+
+        Not get_qr_invitation(): that one joins the guests' network, [WiFi] in
+        config.ini, and carries the booth's address there.
+        """
+        steps = [(build_wifi_payload(ssid, password), i18n.t('app.qr_join_wifi'))]
+        # A server bound to one address does not answer on the hotspot's.
+        if self.is_web_server_running() and self.WEB_HOST in WILDCARD_HOSTS:
+            url = build_url(self.WEB_PORT, '/admin', host=health.HOTSPOT_ADDRESS)
+            steps.append((url, i18n.t('app.qr_open_page')))
+        return steps, i18n.t('service.debug_wifi.title'), i18n.t('service.debug_wifi.hint')
 
     def get_share_invitation(self, session_id):
         """The codes that lead a guest to the photo they are looking at."""

@@ -200,7 +200,8 @@ WEB_HOST = 0.0.0.0
 # show the address code alone, for guests who are on that network already.
 WIFI_SSID =
 
-# Empty for an open network
+# Empty for an open network. Not the password of the booth's own debug hotspot:
+# the service screen shows that one
 WIFI_PASSWORD =
 
 # True only if the network does not broadcast its name

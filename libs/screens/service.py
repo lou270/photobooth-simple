@@ -52,7 +52,7 @@ ROWS = ('camera', 'printer', 'network', 'storage', 'lights', 'system')
 ROW_ACTIONS = {
     'camera': ('test_photo', 'reconnect'),
     'printer': ('retry_printer', 'clear_queue', 'test_page'),
-    'network': ('guest_qr',),
+    'network': ('guest_qr', 'debug_wifi'),
     'lights': ('test_lights',),
     'system': ('set_clock',),
 }
@@ -426,6 +426,7 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
             'clear_queue': self.clear_queue_event,
             'test_page': self.test_page_event,
             'guest_qr': self.guest_qr_event,
+            'debug_wifi': self.debug_wifi_event,
             'test_lights': self.test_lights_event,
             'set_clock': self.clock_event,
         }
@@ -855,6 +856,32 @@ class ServiceScreen(HomeTimeoutMixin, ColorScreen):
         Logger.info('ServiceScreen: guest_qr_event().')
         steps, title, hint = self._guest_invitation()
         self._open_popup(QRCodePopup(steps, on_dismiss=self._close_popup, title=title, hint=hint))
+
+    def debug_wifi_event(self, obj):
+        """Show the operator's own network: its name, its password, and the code that joins it."""
+        Logger.info('ServiceScreen: debug_wifi_event().')
+        row = self.rows['network']
+        row.set_busy(True)
+        self._say('network', t('service.notes.reading_wifi'))
+
+        def done(ok, value=None):
+            if self._refresh_clock is None:
+                # The screen was left meanwhile: a password does not come up after that.
+                return
+            row.set_busy(False)
+            if not ok:
+                self._say('network', t('service.notes.wifi_unreadable'), health.FAIL)
+                return
+            row.clear_note()
+            ssid, password = value
+            steps, title, hint = self.app.get_debug_hotspot_invitation(ssid, password)
+            self._open_popup(QRCodePopup(
+                steps, on_dismiss=self._close_popup, title=title, hint=hint,
+                details=(t('service.debug_wifi.name', name=ssid),
+                         t('service.debug_wifi.password', password=password)),
+            ))
+
+        self.app.read_debug_hotspot(done)
 
     def log_event(self, obj):
         Logger.info('ServiceScreen: log_event().')

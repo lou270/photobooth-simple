@@ -923,6 +923,17 @@ if enabled "$DEBUG_HOTSPOT"; then
             run sudo nmcli connection reload
         fi
 
+        # The service screen shows the password. sudo skips a file with a dot in
+        # its name, and visudo checks this one: a broken file there would lock
+        # everyone out of sudo.
+        PHOTOBOOTH_USER="$(id -un)"
+        export PHOTOBOOTH_USER
+        if envsubst < "$TEMPLATES/photobooth-hotspot.sudoers.tmpl" | sudo visudo -cf - > /dev/null 2>&1; then
+            render "$TEMPLATES/photobooth-hotspot.sudoers.tmpl" /etc/sudoers.d/photobooth-hotspot 0440
+        else
+            print_warning "Could not allow the service screen to show the hotspot's password."
+        fi
+
         # Started now only on an interface nothing else is using: taking the
         # WiFi from under the SSH session that runs this installer would cut it
         # off half-way. Otherwise the hotspot's priority wins at the next boot.
@@ -947,7 +958,7 @@ if enabled "$DEBUG_HOTSPOT"; then
         DEBUG_HOTSPOT_READY=true
         if [ "$DEBUG_HOTSPOT_PSK_NEW" = true ] && ! is_dry_run; then
             print_success "Debug hotspot '$DEBUG_HOTSPOT_SSID', password: $DEBUG_HOTSPOT_PSK"
-            print_warning "Write it down now - it is stored only in NetworkManager."
+            print_info "The booth shows it too: service screen, network row, Debug WiFi. It is not WIFI_PASSWORD in config.ini, which is the guests' network."
         fi
     fi
 else

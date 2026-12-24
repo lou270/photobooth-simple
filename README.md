@@ -323,7 +323,7 @@ calls for:
 | --- | --- | --- |
 | Camera | The body and its battery; a mode dial on which the configured shutter speed or aperture is ignored; a body that stopped answering | **Test photo**, **Reconnect** |
 | Printer | Out of paper, ribbon used up, cover open, jam, queue paused by hand or unknown to CUPS; sheets waiting; prints against `MAX_PRINTS` | **Try again** and **Empty the queue** when it is stuck, **Test page** when it is idle |
-| Network and QR codes | The address the QR codes carry and how it is reached; codes that point at the debug hotspot or nowhere; the web server | **Guest QR code** |
+| Network and QR codes | The address the QR codes carry and how it is reached; codes that point at the debug hotspot or nowhere; the web server | **Guest QR code**, and **Debug WiFi** when the debug hotspot is up |
 | Storage | Free space against the thresholds that stop the booth, sessions saved, USB drive | |
 | Lights | Ring light and chevrons, and why one asked for in `config.ini` is not driven | **Test** |
 | System | Version, clock, temperature, and a Raspberry Pi that is under voltage | **Set the clock** |
@@ -348,6 +348,9 @@ how it went.
   and cut like a guest's. It is not counted against `MAX_PRINTS`.
 - **Guest QR code:** the code that leads guests to the gallery, to try with
   one's own phone.
+- **Debug WiFi:** the name and password of the [debug hotspot](INSTALLATION.md#the-debug-hotspot),
+  with a code that joins it and one that opens the admin pages. Set a
+  `SERVICE_PIN`: without one, any guest who finds this screen can read it.
 - **Test** (lights): what the ring and the chevrons do for a shot, a countdown
   then the flash.
 - **Set the clock:** a Pi keeps no clock while unplugged, and a booth on a
